@@ -48,17 +48,27 @@ When `obm-profile` is a git dependency of another workspace, the default cache f
 
 ## Development
 
-The toolchain is pinned in `rust-toolchain.toml`.
+The toolchain is pinned in `rust-toolchain.toml`. One command runs every check:
 
 ```sh
-cargo fmt --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo nextest run --workspace
-cargo test --doc --workspace
-cargo xtask check-repo
+cargo xtask gate
 ```
 
-`cargo xtask check-repo` fails if git tracks an ontology or standards file (for example any `*.ttl`, or an archive that could hold one), or if a crate manifest lacks the licence expression. The rules for contributors and agents are in [`AGENTS.md`](AGENTS.md).
+It runs, in order: `cargo fmt --check`, clippy with warnings denied, the tests under [cargo-nextest](https://nexte.st), the doctests, [cargo-deny](https://github.com/EmbarkStudios/cargo-deny), and the repository's own checks. Those are: what git may track (`check-repo`), the lint configuration (`lints`, `lint-allows`, `cargo-config`), a 700-line limit on source files (`file-size`), and `vectors`, which deletes and regenerates the evidence test vectors in `spec/evidence/vectors/` and fails if they differ from what is committed (`git checkout -- spec/evidence/vectors` restores them). It needs `cargo-nextest`, `cargo-deny` and `python3`, the `deny` step needs the network, and it stops at the first step that fails.
+
+`cargo xtask` builds with `--locked`: after adding a dependency, run a plain `cargo check` first to refresh `Cargo.lock`.
+
+```sh
+cargo xtask gate --keep-going   # run every step, then list what failed
+cargo xtask check clippy        # run one step alone
+cargo xtask list                # print the steps
+```
+
+`cargo xtask check-repo` fails if git tracks an ontology or standards file (for example any `*.ttl`, or an archive that could hold one), or if a crate manifest lacks the licence expression.
+
+CI runs on every pull request and on every push to `main`. It runs the whole gate on x86-64 Linux, runs the tests and doctests again on arm64 Linux (the evidence record's canonical bytes must not depend on the architecture), and builds the workspace and its tests on the minimum supported Rust version. A final job, `CI OK`, passes only when all of those passed.
+
+The rules for contributors and agents are in [`AGENTS.md`](AGENTS.md).
 
 ## Licence
 

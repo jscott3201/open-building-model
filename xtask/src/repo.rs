@@ -141,7 +141,7 @@ fn depends_on_obm_profile(manifest: &str) -> bool {
 /// It marks `root` as a safe directory for this one command, so that the
 /// check also works in a checkout owned by another user, as in some CI
 /// containers.
-fn git_at(root: &Path) -> Command {
+pub fn git_at(root: &Path) -> Command {
     let real_root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let mut git = Command::new("git");
     git.arg("-c")
@@ -229,42 +229,13 @@ pub fn check_repo(root: &Path) -> Result<(), String> {
 mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
-    use std::process::Command;
 
     use super::{
         CACHE_MARKER, EXCEPTIONS, Exception, FORBIDDEN_UNLESS_EXCEPTED, always_forbidden,
-        depends_on_obm_profile, forbidden, git_at, has_licence_line, is_crate_manifest, suffixes,
+        depends_on_obm_profile, forbidden, has_licence_line, is_crate_manifest, suffixes,
         tracked_files, violations,
     };
-
-    fn workspace_root() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .expect("xtask lives one level under the workspace root")
-            .to_path_buf()
-    }
-
-    /// Returns a `git` command for `dir` that cannot be redirected by the
-    /// environment of whoever runs the tests.
-    ///
-    /// Inside a git hook, variables such as `GIT_DIR` and `GIT_INDEX_FILE`
-    /// point at the repository the hook runs for, and a test that ran
-    /// `git add` with them set would write to that repository's index. So
-    /// every `GIT_*` variable is removed, and the user's global
-    /// configuration is replaced by an empty one.
-    fn isolated_git(dir: &Path) -> Command {
-        let mut git = git_at(dir);
-        for (name, _) in std::env::vars_os() {
-            if name.to_string_lossy().starts_with("GIT_") {
-                git.env_remove(name);
-            }
-        }
-        git.env(
-            "GIT_CONFIG_GLOBAL",
-            if cfg!(windows) { "NUL" } else { "/dev/null" },
-        );
-        git
-    }
+    use crate::tree::fixture::{isolated_git, workspace_root};
 
     /// A fresh git repository for one test, outside this repository's tree
     /// so that git does not see it as part of the workspace.

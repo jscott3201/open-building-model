@@ -1,7 +1,7 @@
 [package]
 name = "xtask"
 version = "0.0.0"
-description = "Repository tasks for open-building-model: fetch the profile assets and check what is tracked in git."
+description = "Repository tasks for open-building-model: the gate that runs every check, the profile asset fetch, and the check of what is tracked in git."
 edition.workspace = true
 rust-version.workspace = true
 license = "MIT OR Apache-2.0"
@@ -10,8 +10,16 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+# Reads what `cargo metadata` prints: the packages and their crate roots.
+serde_json = { workspace = true }
 sha2 = { workspace = true }
+# Reads Cargo manifests and cargo configuration for the gate checks.
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
 ureq = { version = "3.5", default-features = false, features = ["rustls"] }
+
+[dev-dependencies]
+# Reads the CI workflow in the test that `CI OK` waits for every job.
+yaml-rust2 = { version = "0.13", default-features = false }
 
 [lints]
 workspace = true
