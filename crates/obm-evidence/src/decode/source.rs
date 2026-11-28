@@ -305,17 +305,21 @@ pub(crate) fn histogram(source: &Source) -> Histogram {
     }
 }
 
-/// True for a Modbus register point whose value needs an order the map
-/// does not declare: a byte order for any register, and a word order for a
-/// value of more than one register.
-pub(crate) fn order_missing(source: &Source) -> bool {
+/// True for a Modbus register point that may not have statistics (rule 28,
+/// section 9): a value of more than one register whose map declares no word
+/// order. A missing byte order does not count, since a register is then
+/// decoded high byte first, the protocol's own order. The rule covers only
+/// the data types this version defines: one of a later minor version is
+/// not checked.
+pub(crate) fn word_order_missing(source: &Source) -> bool {
     match source {
         Source::Modbus(m) => {
             let registers = !matches!(
                 m.register_kind,
                 RegisterKind::Coil | RegisterKind::DiscreteInput
             );
-            registers && (m.byte_order.is_none() || (m.count > 1 && m.word_order.is_none()))
+            let known = !matches!(m.data_type, DataType::Unrecognized(_));
+            registers && known && m.count > 1 && m.word_order.is_none()
         }
         _ => false,
     }

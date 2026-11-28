@@ -1,6 +1,6 @@
 //! Value statistics (specification section 9).
 
-use super::{Ctx, Histogram, MAX_COUNT, Obj, int, int_as, join, real, timestamp, wrong_type};
+use super::{Ctx, Histogram, Kind, MAX_COUNT, Obj, int, int_as, join, real, timestamp, wrong_type};
 use crate::error::{Error, Rule};
 use crate::json::Value;
 use crate::model::{Flagged, HistogramEntry, Stats};
@@ -79,7 +79,7 @@ pub(crate) fn stats(value: Value, ctx: Ctx) -> Result<Stats, Error> {
         flagged,
         extra: o.finish(ctx.lenient)?,
     };
-    check(&stats, ctx.histogram)?;
+    check(&stats, ctx)?;
     Ok(stats)
 }
 
@@ -119,7 +119,8 @@ fn present_when(present: bool, condition: bool, key: &str, when: &str) -> Result
 const MAX_STATE: f64 = 4_294_967_295.0;
 
 /// Rules 26, 28 and 29 inside `stats`, in that order.
-fn check(s: &Stats, histogram: Histogram) -> Result<(), Error> {
+fn check(s: &Stats, ctx: Ctx) -> Result<(), Error> {
+    let histogram = ctx.histogram;
     // Rule 26: the window and the sample times.
     if s.window_start > s.window_end {
         return Err(rule(
@@ -209,6 +210,13 @@ fn check(s: &Stats, histogram: Histogram) -> Result<(), Error> {
         return Err(rule(Rule::Stats, "mean", "outside min to max"));
     }
     if let Some(flagged) = &s.flagged {
+        if ctx.kind == Kind::Modbus {
+            return Err(rule(
+                Rule::Stats,
+                "flagged",
+                "status flags are BACnet's; a Modbus point has none",
+            ));
+        }
         let counts = [
             flagged.in_alarm,
             flagged.fault,

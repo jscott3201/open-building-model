@@ -184,6 +184,9 @@ impl Parser<'_> {
             if self.peek() != Some(b'"') {
                 return Err(self.error(Rule::Syntax, "expected a key"));
             }
+            // At one key, in the specification's order: the key's own
+            // string, its name (12), a repeat (5), its order (6), then the
+            // member limit (11).
             let start = self.pos;
             let key = self.string()?;
             if !is_key(&key) {
@@ -441,6 +444,10 @@ mod tests {
             ("{\"a\":\"\t\"}", Rule::ForbiddenCharacter),
             ("{\"a\":\"\u{85}\"}", Rule::ForbiddenCharacter),
             (r#"{"A":1}"#, Rule::KeyName),
+            // A key that breaks its name and its order: the name comes first.
+            (r#"{"b":1,"A":2}"#, Rule::KeyName),
+            // A repeated key that is also out of order: the repeat first.
+            (r#"{"a":1,"b":2,"a":3}"#, Rule::DuplicateKey),
             (r#"{"a":[[[[[[[[1]]]]]]]]}"#, Rule::Limits),
         ] {
             assert_eq!(rule_of(text), Some(rule), "{text}");
