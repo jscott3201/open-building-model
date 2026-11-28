@@ -470,7 +470,7 @@ Each has a recommendation, marked.
 2. Unknown fields: (a) an error at the reader's own minor or lower, preserved above it *(recommended)*; (b) always preserved; (c) always an error, every addition a new major version.
 3. Extension kinds `x-…`: (a) allowed, opaque, preserved *(recommended: lets a new source be tried before it is specified)*; (b) not allowed, every new source waits for a minor version.
 4. Text with forbidden characters: (a) raw form as hex *(recommended)*; (b) reject the reading as `undecodable`; (c) allow the characters, escaped with `\u`.
-5. Text bounds (1024 for names, 4096 for descriptions and locations, 256 for other text, 256 state texts): (a) as written *(recommended: well above what devices use, small enough to bound memory)*; (b) one bound of 4096 for all text.
+5. The sizes of text bounds (1024 for names, 4096 for descriptions and locations, 256 for other text, 256 state texts): (a) as written *(recommended: well above what devices use, small enough to bound memory)*; (b) one bound of 4096 for all text.
 6. BACnet REAL values: (a) widened exactly to binary64, so `21.3` is written `21.299999237060547` *(recommended: exact, one number type)*; (b) the shortest decimal that reads back as the same binary32, which needs the field's original width in the record.
 7. Modbus statistics: (a) over the raw decoded value *(recommended: what the source offered, and exact)*; (b) over the value after the map's `scale` and `offset`.
 8. Non-canonical input: (a) rejected *(recommended)*; (b) a second, lenient reading mode that accepts any JSON and writes it back in canonical form.
@@ -485,7 +485,7 @@ Each has a recommendation, marked.
 17. The discrete object types that require a histogram: (a) 3, 4, 5, 13, 14, 19, 21, 22, 28, 30 and 55, optional for every other type except 0, 1 and 2, including types whose values are not states, such as 23, 24, 46 and 54 *(recommended)*; (b) only binary and multistate (3, 4, 5, 13, 14, 19); (c) a different list a reviewer names.
 18. Raw-form `charset`: (a) required for BACnet, absent for Modbus *(recommended)*; (b) always optional.
 19. A BBMD-forwarded answer from the local network: (a) `mac` is the originating device's address from the Forwarded-NPDU *(recommended)*; (b) the BBMD's address, with the original in a separate field.
-20. Text bounds: (a) measured in the form written *(recommended: checkable without decoding)*; (b) measured in the bytes offered, whatever the form.
+20. How text bounds are measured: (a) in the form written *(recommended: checkable without decoding)*; (b) measured in the bytes offered, whatever the form.
 21. A value on a discrete point that is not a state number: (a) counted as non-numeric *(recommended)*; (b) the histogram dropped for that window; (c) the record rejected.
 22. Statistics for a Modbus register whose map declares no byte order: (a) allowed, the register decoded high byte first as the Modbus protocol sends it; only a value of more than one register with no declared word order has no statistics, and the rule is not checked for a data type of a later minor version *(recommended: most register maps declare no byte order, and the protocol fixes it)*; (b) no statistics unless every order the value needs is declared, a byte order for every register and a word order for a value of more than one register, which leaves most register maps without statistics.
 
