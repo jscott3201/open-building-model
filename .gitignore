@@ -1,0 +1,6 @@
+/target
+# Fetched profile assets are never committed. The folder itself is tracked,
+# through its marker file, so that the build always has a folder to watch.
+/.obm-cache/*
+!/.obm-cache/.gitkeep
+.DS_Store

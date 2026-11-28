@@ -1,0 +1,19 @@
+[package]
+name = "obm-profile"
+version = "0.1.0"
+description = "The ontology profile pin for open-building-model: asset names, source URLs and SHA-256 hashes, and a pure verify function."
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT OR Apache-2.0"
+authors.workspace = true
+repository.workspace = true
+build = "build.rs"
+
+[dependencies]
+sha2 = { workspace = true }
+
+[build-dependencies]
+sha2 = { workspace = true }
+
+[lints]
+workspace = true
