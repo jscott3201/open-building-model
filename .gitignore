@@ -4,3 +4,6 @@
 /.obm-cache/*
 !/.obm-cache/.gitkeep
 .DS_Store
+# Compiled Python files embed local paths and change on every run.
+__pycache__/
+*.pyc

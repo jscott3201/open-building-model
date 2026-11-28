@@ -1,0 +1,18 @@
+[package]
+name = "obm-evidence"
+version = "0.1.0"
+description = "The evidence record of open-building-model: types, a strict parser and validator, and the canonical serializer."
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT OR Apache-2.0"
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+sha2 = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+
+[lints]
+workspace = true
