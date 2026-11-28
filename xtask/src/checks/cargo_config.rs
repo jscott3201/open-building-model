@@ -1,0 +1,147 @@
+//! Committed cargo configuration holds aliases and nothing else.
+//!
+//! A `.cargo/config.toml` can hand the compiler flags (`[build] rustflags`,
+//! `[target.<triple>] rustflags`), a wrapper (`[build] rustc-wrapper`) or
+//! environment variables (`[env]`), any of which can switch off the lints
+//! the gate runs. So every `.cargo/config.toml` and `.cargo/config` in the
+//! repository, at any depth, may hold one table: `[alias]`. A file that does
+//! not parse fails too.
+//!
+//! Out of reach: a cargo config outside the repository, such as the one in
+//! a contributor's home folder. CI runs on a clean machine and is the
+//! authority.
+
+use toml::Table;
+
+use crate::tree::{Finding, Tree};
+
+/// Whether `path` is a cargo configuration file.
+fn is_cargo_config(path: &str) -> bool {
+    let in_cargo_dir = |name: &str| {
+        path.strip_suffix(name)
+            .is_some_and(|dir| dir == ".cargo/" || dir.ends_with("/.cargo/"))
+    };
+    in_cargo_dir("config.toml") || in_cargo_dir("config")
+}
+
+/// Runs the check over every cargo config file of the tree.
+pub fn check(tree: &Tree) -> Result<Vec<Finding>, String> {
+    let mut findings = Vec::new();
+    for path in tree.files().iter().filter(|path| is_cargo_config(path)) {
+        let table = match tree.read(path)?.parse::<Table>() {
+            Ok(table) => table,
+            Err(error) => {
+                let message = format!("the cargo config cannot be parsed: {}", error.message());
+                findings.push(Finding::file(path, message));
+                continue;
+            }
+        };
+        for key in table.keys().filter(|key| *key != "alias") {
+            findings.push(Finding::file(
+                path,
+                format!(
+                    "`{key}` is not allowed in committed cargo config, which may hold only \
+                     `[alias]`: it could pass flags to the compiler and switch lints off"
+                ),
+            ));
+        }
+    }
+    Ok(findings)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tree::fixture::{Fixture, this_repository};
+
+    fn findings(fixture: &Fixture) -> Vec<String> {
+        check(&fixture.tree())
+            .unwrap()
+            .iter()
+            .map(ToString::to_string)
+            .collect()
+    }
+
+    fn not_allowed(path: &str, key: &str) -> String {
+        format!(
+            "{path}: `{key}` is not allowed in committed cargo config, which may hold only \
+             `[alias]`: it could pass flags to the compiler and switch lints off"
+        )
+    }
+
+    const NONE: [&str; 0] = [];
+    const ALIAS: &str = "# Aliases.\n[alias]\nxtask = \"run --package xtask --\"\n";
+
+    #[test]
+    fn this_repository_passes() {
+        assert_eq!(check(&this_repository()).unwrap(), []);
+    }
+
+    #[test]
+    fn a_config_with_only_aliases_passes() {
+        let fixture = Fixture::new()
+            .file(".cargo/config.toml", ALIAS)
+            .file("crates/a/.cargo/config.toml", "alias.t = \"test\"\n")
+            .file(
+                "docs/cargo/config.toml",
+                "[build]\nrustflags = [\"-Awarnings\"]\n",
+            )
+            .file(
+                "crates/a/config.toml",
+                "[build]\nrustflags = [\"-Awarnings\"]\n",
+            );
+        assert_eq!(findings(&fixture), NONE);
+    }
+
+    #[test]
+    fn build_rustflags_fail() {
+        let config = format!("{ALIAS}\n[build]\nrustflags = [\"--cap-lints=allow\"]\n");
+        let fixture = Fixture::new().file(".cargo/config.toml", &config);
+        assert_eq!(
+            findings(&fixture),
+            [not_allowed(".cargo/config.toml", "build")]
+        );
+    }
+
+    #[test]
+    fn target_rustflags_fail() {
+        let config = "[target.x86_64-unknown-linux-gnu]\nrustflags = [\"-A\", \"missing_docs\"]\n";
+        let fixture = Fixture::new().file(".cargo/config.toml", config);
+        assert_eq!(
+            findings(&fixture),
+            [not_allowed(".cargo/config.toml", "target")]
+        );
+    }
+
+    #[test]
+    fn every_other_table_fails_in_every_config_file() {
+        let config = "build.rustc-wrapper = \"w\"\n[env]\nRUSTFLAGS = \"-Awarnings\"\n\
+                      [profile.dev]\nopt-level = 1\n";
+        for path in [
+            ".cargo/config.toml",
+            ".cargo/config",
+            "crates/a/.cargo/config.toml",
+        ] {
+            let fixture = Fixture::new().file(path, config);
+            assert_eq!(
+                findings(&fixture),
+                [
+                    not_allowed(path, "build"),
+                    not_allowed(path, "env"),
+                    not_allowed(path, "profile")
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn a_config_that_does_not_parse_fails() {
+        let fixture = Fixture::new().file(".cargo/config.toml", "[alias\n");
+        let found = findings(&fixture);
+        assert_eq!(found.len(), 1);
+        assert!(
+            found[0].starts_with(".cargo/config.toml: the cargo config cannot be parsed:"),
+            "{found:?}"
+        );
+    }
+}

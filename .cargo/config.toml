@@ -1,2 +1,4 @@
 [alias]
-xtask = "run --quiet --package xtask --"
+# `--locked`: the tool that runs the gate builds from the committed lockfile
+# itself, or it would rewrite a stale Cargo.lock before the gate looked at it.
+xtask = "run --quiet --locked --package xtask --"

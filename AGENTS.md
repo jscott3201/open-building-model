@@ -31,25 +31,39 @@ Everything committed here, and everything written in its issues and pull request
 ## Code
 
 - Rust edition 2024.
-- Toolchain and MSRV policy: `rust-toolchain.toml` pins the latest stable release, and `rust-version` in the workspace manifest is that release minus two (toolchain `1.100.1`, `rust-version = "1.98"`). The toolchain is bumped in a pull request of its own, with nothing else in it. The MSRV is tested once CI exists; until then it is a stated intent, not a tested fact.
+- Toolchain and MSRV policy: `rust-toolchain.toml` pins the latest stable release, and `rust-version` in the workspace manifest is that release minus two (toolchain `1.100.1`, `rust-version = "1.98"`). The toolchain is bumped in a pull request of its own, with nothing else in it. CI builds the workspace and its tests on the MSRV; when `rust-version` changes, change `MSRV` in `.github/workflows/ci.yml` with it.
 - Every crate starts with `#![forbid(unsafe_code)]` and `#![deny(missing_docs)]`. No `unsafe`, anywhere.
 - Lints come from `[workspace.lints]`; clippy warnings are errors.
 - Library crates are named `obm-<name>` and live in `crates/`. `xtask` holds repository tasks and is not published.
-- Keep every file under 700 lines.
+- No source file (Rust, Python, shell, TOML, YAML) is longer than 700 lines. Documents, lockfiles and the test vectors are exempt.
 
 ## Work
 
 - One work item per pull request. Do not add crates or features a work item does not need.
-- Before opening a pull request, all of these pass:
+- Before opening a pull request, the gate passes:
 
   ```sh
-  cargo fmt --check
-  cargo clippy --workspace --all-targets -- -D warnings
-  cargo nextest run --workspace
-  cargo test --doc --workspace
-  cargo deny check
-  cargo xtask check-repo
+  cargo xtask gate
   ```
 
+  It runs these steps in order and stops at the first that fails; `--keep-going` runs them all, and `cargo xtask check <step>` runs one alone.
+
+  | Step | What it runs or checks |
+  | --- | --- |
+  | `fmt` | `cargo fmt --all --check` |
+  | `clippy` | `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+  | `nextest` | `cargo nextest run --workspace --locked --profile <profile> --no-tests fail` (`--profile` on the gate picks it; the default is `default`) |
+  | `doctest` | `cargo test --doc --workspace --locked` |
+  | `deny` | `cargo deny --locked check` |
+  | `check-repo` | The tracked-file, licence and `xtask` dependency rules above. |
+  | `lints` | `[workspace.lints]` keeps `unsafe_code = "forbid"`, `missing_docs = "deny"` and clippy `all` at deny; every package inherits it; every crate root carries the two attributes; every `Cargo.toml` is a member of the workspace. |
+  | `lint-allows` | No `allow` or `expect` attribute names `missing_docs`, `unsafe_code`, `warnings` or a lint group. Allowing one specific other lint, with a reason, is fine. |
+  | `cargo-config` | A committed `.cargo/config.toml` holds `[alias]` and nothing else. |
+  | `file-size` | The 700-line limit. |
+  | `vectors` | Regenerates the evidence test vectors with `python3 -B spec/evidence/generator/gen.py spec/evidence/vectors`, runs `check_rfc8785.py` over them, and fails if `git status` then shows any change or untracked file under `spec/evidence/`. Commit your work there before running it. |
+
+- The gate needs `cargo-nextest`, `cargo-deny` and `python3`. A missing tool fails its step; nothing is skipped.
+- The gate cannot be loosened from outside: it removes `RUSTFLAGS`, `RUSTDOCFLAGS`, the compiler wrapper variables, their `CARGO_*` forms and the nextest overrides from the environment of every cargo command it runs, and `cargo xtask` itself builds with `--locked`.
+- CI (`.github/workflows/ci.yml`) runs on every pull request and on every push to `main`: the whole gate on x86-64 Linux, the tests and doctests again on arm64 Linux, and a build of the workspace and its tests on the MSRV. The job `CI OK` passes only when every other job passed. A new job must be added to the `needs` of `CI OK`. Actions are pinned by commit SHA and tools by version.
 - Tests run under `cargo nextest`, configured in `.config/nextest.toml`: no retries, and a flaky, slow or leaking test fails. Nextest does not run doctests; those run with `cargo test --doc --workspace`.
 - Tests that run `git` remove every `GIT_*` variable and ignore the global configuration, so that they cannot touch a real repository when run from a hook.
