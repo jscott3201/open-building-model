@@ -1,0 +1,1080 @@
+{
+  "about": "Test vectors for the evidence record, written by spec/evidence/generator/gen.py. Each valid vector is its own canonical form. Each invalid vector must be rejected; `rule` is the rule a reader reports when it checks in the order section 12 gives, and `also_breaks` lists any other rule the vector breaks. Rule 1 (too_large) has no file: test it with any input over 1048576 bytes.",
+  "format": "obm-evidence/1.0",
+  "reader_minor": 0,
+  "vectors": [
+    {
+      "file": "valid/minimal.json",
+      "valid": true,
+      "digest": "obm:evidence1:7c8d150111ff63f67b36c043106670ed4ca75a3e4e7d3cc3d2ea4c8496c64f83",
+      "description": "The smallest valid record: a BACnet object with only the required fields."
+    },
+    {
+      "file": "valid/bacnet-analog.json",
+      "valid": true,
+      "digest": "obm:evidence1:aa73730bdfa73a357f369ec0257777c923ca165b62c93f176f242904b27df060",
+      "description": "A routed BACnet analog input with device facts, BACnet REAL values widened to binary64, and statistics with status flags."
+    },
+    {
+      "file": "valid/bacnet-binary.json",
+      "valid": true,
+      "digest": "obm:evidence1:f80fdd94b210919e306e856549e06c7e78db64795aafbe9511f4384bed7371c2",
+      "description": "A BACnet binary value with a priority array, state texts and a two-state histogram."
+    },
+    {
+      "file": "valid/bacnet-multistate.json",
+      "valid": true,
+      "digest": "obm:evidence1:0b7dfaca5efb1fa96ee1fe4282b77f63314a12efbb2688da0247063985547ca2",
+      "description": "A BACnet multistate value with state text, an offered empty description and a histogram with a gap."
+    },
+    {
+      "file": "valid/modbus-register.json",
+      "valid": true,
+      "digest": "obm:evidence1:c61ec75504ef71a0a41767fff0be2f32d760959aa4edae29d6d1ccfa0b0dd0fb",
+      "description": "A Modbus holding register pair declared by a register map, with scale, word and byte order, device identification, and statistics over the raw values."
+    },
+    {
+      "file": "valid/modbus-coil.json",
+      "valid": true,
+      "digest": "obm:evidence1:819d41dd9c9818433b79caa6d080d3c11e75668da5de30a6b9c16140bc5f4421",
+      "description": "A Modbus coil: one bool, no word or byte order, a map with only its digest."
+    },
+    {
+      "file": "valid/presence.json",
+      "valid": true,
+      "digest": "obm:evidence1:61ba2d5ef2f5493c998c4947571c79f9346eb0ef5e21e11ee4379c6d051a9b6f",
+      "description": "Not asked (absent), offered empty, not offered, and every failure reason; statistics with no samples."
+    },
+    {
+      "file": "valid/max-lengths.json",
+      "valid": true,
+      "digest": "obm:evidence1:26157be21a5a4662fcad3c3057daaa2904dc17ec0c5c3eb4eb0e56c8e4f7df29",
+      "description": "Every bound reached exactly: a 1024-byte name, a 4096-byte description of two-byte characters, 256-byte unit text, 256 state texts, an 18-byte MAC."
+    },
+    {
+      "file": "valid/hostile-text.json",
+      "valid": true,
+      "digest": "obm:evidence1:f43ba2f6e16e45189a40048045ded69a02fafb4319d28d43413eb8e7fa6d9e05",
+      "description": "Text that looks like markup, SQL, shell, templates and paths; non-ASCII scripts and emoji; a bidirectional override; tab and newlines; and raw-form text holding an escape sequence, a C1 control, a double-byte character set and invalid UTF-8."
+    },
+    {
+      "file": "valid/numbers.json",
+      "valid": true,
+      "digest": "obm:evidence1:660d6981ca9162c0c081b0c446960aa2594cd85415559cd6e2c3881beb974208",
+      "description": "Number forms at the edges: exponents, the largest and smallest binary64 values, and the largest count."
+    },
+    {
+      "file": "valid/numbers-powers-of-two.json",
+      "valid": true,
+      "digest": "obm:evidence1:b20793dd9b11b9cc5589e24a81b03e6d8e92d17f5dccc9f481ce3a96b84e1ce2",
+      "description": "Powers of two where the nearest decimal does not read back (2^-24, 2^-44, 2^89) and an exact 17-digit tie that goes to the even digit (2^-25)."
+    },
+    {
+      "file": "valid/modbus-undeclared-order.json",
+      "valid": true,
+      "digest": "obm:evidence1:5148bea06895bc5a781a618a141db24c024f4bcbb05af7684e39b659b6834b2e",
+      "description": "A two-register Modbus value whose map declares no word or byte order: both are absent, not guessed, and so are the statistics, since decoding the value would need an order."
+    },
+    {
+      "file": "valid/all-non-numeric.json",
+      "valid": true,
+      "digest": "obm:evidence1:e35bb20f708aaa78ed5ae10e7cde6b24d6eb9bd4a03150b5148539537cc76771",
+      "description": "Statistics whose samples were all non-numeric: no min, max, mean or distinct."
+    },
+    {
+      "file": "valid/unknown-fields-later-minor.json",
+      "valid": true,
+      "digest": "obm:evidence1:27b690d3999082d344cc7329e93dead37357c11996067dfbc4a3dd3d9db5ceb2",
+      "description": "A record of minor version 1.999 with fields, raw-form members and an open-set value this reader does not know: they are preserved."
+    },
+    {
+      "file": "valid/unknown-kind-later-minor.json",
+      "valid": true,
+      "digest": "obm:evidence1:301675bb80990a2a383c7ed6ffb299ff971234e85e76a3b65edaf001e80fecea",
+      "description": "A source kind of a later minor version: preserved as an opaque source."
+    },
+    {
+      "file": "valid/extension-kind.json",
+      "valid": true,
+      "digest": "obm:evidence1:422eba2e8c7c619644c99f4b00f350dc7325e3d1f74e9e14e951a6e46c468430",
+      "description": "An extension source kind in a 1.0 record: its members are kept and given no meaning."
+    },
+    {
+      "file": "valid/binary-fractional-sample.json",
+      "valid": true,
+      "digest": "obm:evidence1:b296819e16ee7d99565790f7938d4a8eccb8fe894bca0d1047f136a6050ca99d",
+      "description": "A binary value with one sample read as a REAL 0.5: on a discrete point it counts as non-numeric."
+    },
+    {
+      "file": "valid/multistate-negative-sample.json",
+      "valid": true,
+      "digest": "obm:evidence1:3ab6ffb432585aa95336f58e06086c6701e1137fe8a726a54f22a74087dc8845",
+      "description": "A multistate value with one sample of -1: on a discrete point it counts as non-numeric."
+    },
+    {
+      "file": "valid/optional-histogram.json",
+      "valid": true,
+      "digest": "obm:evidence1:1c79ec2f82e8b01cc800f6136420e415bd4970dd81900e2ce89cda319451fd9c",
+      "description": "An object type where a histogram is optional (45), with one."
+    },
+    {
+      "file": "valid/optional-histogram-absent.json",
+      "valid": true,
+      "digest": "obm:evidence1:98f21c8f7155078b4aeff1efd245a16142dea2b601a14b99c64644ba88644fe2",
+      "description": "An object type where a histogram is optional (45), without one."
+    },
+    {
+      "file": "valid/noncharacter-raw.json",
+      "valid": true,
+      "digest": "obm:evidence1:c314bc5d9996191872be423c3a997f1f4af0559e18d23b565f04881b6154cb29",
+      "description": "Text holding a Unicode noncharacter, carried in raw form."
+    },
+    {
+      "file": "invalid/02-invalid-utf8.json",
+      "valid": false,
+      "rule": 2,
+      "rule_name": "invalid_utf8",
+      "description": "A byte that is not UTF-8 inside a string."
+    },
+    {
+      "file": "invalid/02-byte-order-mark.json",
+      "valid": false,
+      "rule": 2,
+      "rule_name": "invalid_utf8",
+      "description": "A UTF-8 byte order mark before the record."
+    },
+    {
+      "file": "invalid/03-truncated.json",
+      "valid": false,
+      "rule": 3,
+      "rule_name": "syntax",
+      "description": "The closing brace is missing."
+    },
+    {
+      "file": "invalid/03-nan-literal.json",
+      "valid": false,
+      "rule": 3,
+      "rule_name": "syntax",
+      "description": "NaN written as a bare word."
+    },
+    {
+      "file": "invalid/03-leading-zero.json",
+      "valid": false,
+      "rule": 3,
+      "rule_name": "syntax",
+      "description": "A number with a leading zero."
+    },
+    {
+      "file": "invalid/03-top-level-array.json",
+      "valid": false,
+      "rule": 3,
+      "rule_name": "syntax",
+      "description": "An array holding the record instead of the record itself."
+    },
+    {
+      "file": "invalid/04-trailing-newline.json",
+      "valid": false,
+      "rule": 4,
+      "rule_name": "whitespace",
+      "description": "A line feed after the record."
+    },
+    {
+      "file": "invalid/04-pretty-printed.json",
+      "valid": false,
+      "rule": 4,
+      "rule_name": "whitespace",
+      "description": "The record laid out with indentation."
+    },
+    {
+      "file": "invalid/04-space-after-colon.json",
+      "valid": false,
+      "rule": 4,
+      "rule_name": "whitespace",
+      "description": "One space after a colon."
+    },
+    {
+      "file": "invalid/05-duplicate-key.json",
+      "valid": false,
+      "rule": 5,
+      "rule_name": "duplicate_key",
+      "description": "The source kind written twice, in a row."
+    },
+    {
+      "file": "invalid/06-key-order.json",
+      "valid": false,
+      "rule": 6,
+      "rule_name": "key_order",
+      "description": "Two members of the source swapped."
+    },
+    {
+      "file": "invalid/06-schema-order.json",
+      "valid": false,
+      "rule": 6,
+      "rule_name": "key_order",
+      "description": "Top-level fields in the order the tables list them, not sorted."
+    },
+    {
+      "file": "invalid/07-escape-unicode.json",
+      "valid": false,
+      "rule": 7,
+      "rule_name": "escape",
+      "description": "A character written as a backslash-u escape."
+    },
+    {
+      "file": "invalid/07-escape-solidus.json",
+      "valid": false,
+      "rule": 7,
+      "rule_name": "escape",
+      "description": "A solidus written with an escape."
+    },
+    {
+      "file": "invalid/08-number-trailing-zero.json",
+      "valid": false,
+      "rule": 8,
+      "rule_name": "number_form",
+      "description": "3 written as 3.0."
+    },
+    {
+      "file": "invalid/08-number-exponent.json",
+      "valid": false,
+      "rule": 8,
+      "rule_name": "number_form",
+      "description": "1201 written with an exponent."
+    },
+    {
+      "file": "invalid/08-negative-zero.json",
+      "valid": false,
+      "rule": 8,
+      "rule_name": "number_form",
+      "description": "Negative zero written as -0."
+    },
+    {
+      "file": "invalid/08-number-upper-e.json",
+      "valid": false,
+      "rule": 8,
+      "rule_name": "number_form",
+      "description": "An upper-case exponent marker."
+    },
+    {
+      "file": "invalid/09-non-finite.json",
+      "valid": false,
+      "rule": 9,
+      "rule_name": "non_finite",
+      "description": "A number too large for binary64."
+    },
+    {
+      "file": "invalid/10-c1-control.json",
+      "valid": false,
+      "rule": 10,
+      "rule_name": "forbidden_character",
+      "description": "A C1 control (NEL) written raw."
+    },
+    {
+      "file": "invalid/10-raw-escape-character.json",
+      "valid": false,
+      "rule": 10,
+      "rule_name": "forbidden_character",
+      "description": "An ESC control character written raw in a name."
+    },
+    {
+      "file": "invalid/10-raw-tab.json",
+      "valid": false,
+      "rule": 10,
+      "rule_name": "forbidden_character",
+      "description": "A tab written raw instead of escaped."
+    },
+    {
+      "file": "invalid/10-delete-character.json",
+      "valid": false,
+      "rule": 10,
+      "rule_name": "forbidden_character",
+      "description": "U+007F in a name."
+    },
+    {
+      "file": "invalid/11-too-deep.json",
+      "valid": false,
+      "rule": 11,
+      "rule_name": "limits",
+      "description": "A preserved field nested nine levels deep."
+    },
+    {
+      "file": "invalid/11-string-too-long.json",
+      "valid": false,
+      "rule": 11,
+      "rule_name": "limits",
+      "description": "A preserved string of 8193 bytes."
+    },
+    {
+      "file": "invalid/11-too-many-items.json",
+      "valid": false,
+      "rule": 11,
+      "rule_name": "limits",
+      "description": "A state text list of 257 items."
+    },
+    {
+      "file": "invalid/12-key-name.json",
+      "valid": false,
+      "rule": 12,
+      "rule_name": "key_name",
+      "description": "A key with a hyphen, in a 1.999 record."
+    },
+    {
+      "file": "invalid/13-format-missing.json",
+      "valid": false,
+      "rule": 13,
+      "rule_name": "format",
+      "description": "No format field."
+    },
+    {
+      "file": "invalid/13-format-malformed.json",
+      "valid": false,
+      "rule": 13,
+      "rule_name": "format",
+      "description": "A format with no minor version."
+    },
+    {
+      "file": "invalid/13-format-not-string.json",
+      "valid": false,
+      "rule": 13,
+      "rule_name": "format",
+      "description": "A format that is a number."
+    },
+    {
+      "file": "invalid/14-version-2.json",
+      "valid": false,
+      "rule": 14,
+      "rule_name": "unsupported_version",
+      "description": "Major version 2."
+    },
+    {
+      "file": "invalid/14-version-0.json",
+      "valid": false,
+      "rule": 14,
+      "rule_name": "unsupported_version",
+      "description": "Major version 0."
+    },
+    {
+      "file": "invalid/15-missing-point-id.json",
+      "valid": false,
+      "rule": 15,
+      "rule_name": "missing_field",
+      "description": "No point_id."
+    },
+    {
+      "file": "invalid/15-missing-mac.json",
+      "valid": false,
+      "rule": 15,
+      "rule_name": "missing_field",
+      "description": "A BACnet source with no MAC."
+    },
+    {
+      "file": "invalid/15-missing-window.json",
+      "valid": false,
+      "rule": 15,
+      "rule_name": "missing_field",
+      "description": "Statistics with no window start."
+    },
+    {
+      "file": "invalid/16-instance-as-string.json",
+      "valid": false,
+      "rule": 16,
+      "rule_name": "wrong_type",
+      "description": "A device instance written as a string."
+    },
+    {
+      "file": "invalid/16-name-as-number.json",
+      "valid": false,
+      "rule": 16,
+      "rule_name": "wrong_type",
+      "description": "An object name that is a number."
+    },
+    {
+      "file": "invalid/17-unknown-field.json",
+      "valid": false,
+      "rule": 17,
+      "rule_name": "unknown_field",
+      "description": "A field this version does not define, in a 1.0 record."
+    },
+    {
+      "file": "invalid/17-misspelled-field.json",
+      "valid": false,
+      "rule": 17,
+      "rule_name": "unknown_field",
+      "description": "A misspelled property name in a 1.0 record."
+    },
+    {
+      "file": "invalid/18-unknown-kind.json",
+      "valid": false,
+      "rule": 18,
+      "rule_name": "unknown_value",
+      "description": "A source kind 1.0 does not define, in a 1.0 record."
+    },
+    {
+      "file": "invalid/18-unknown-status.json",
+      "valid": false,
+      "rule": 18,
+      "rule_name": "unknown_value",
+      "description": "A reading status outside the closed set."
+    },
+    {
+      "file": "invalid/18-unknown-reason.json",
+      "valid": false,
+      "rule": 18,
+      "rule_name": "unknown_value",
+      "description": "A failure reason 1.0 does not define, in a 1.0 record."
+    },
+    {
+      "file": "invalid/18-unknown-register-kind.json",
+      "valid": false,
+      "rule": 18,
+      "rule_name": "unknown_value",
+      "description": "A register kind outside the closed set."
+    },
+    {
+      "file": "invalid/18-bad-extension-kind.json",
+      "valid": false,
+      "rule": 18,
+      "rule_name": "unknown_value",
+      "description": "An extension kind with nothing after the prefix."
+    },
+    {
+      "file": "invalid/19-point-id-lower-case.json",
+      "valid": false,
+      "rule": 19,
+      "rule_name": "point_id",
+      "description": "A ULID in lower case."
+    },
+    {
+      "file": "invalid/19-point-id-short.json",
+      "valid": false,
+      "rule": 19,
+      "rule_name": "point_id",
+      "description": "A ULID of 25 characters."
+    },
+    {
+      "file": "invalid/19-point-id-overflow.json",
+      "valid": false,
+      "rule": 19,
+      "rule_name": "point_id",
+      "description": "A ULID whose first character is above 7."
+    },
+    {
+      "file": "invalid/19-point-id-letter-u.json",
+      "valid": false,
+      "rule": 19,
+      "rule_name": "point_id",
+      "description": "A ULID with the letter U, which Crockford base 32 leaves out."
+    },
+    {
+      "file": "invalid/20-timestamp-no-such-day.json",
+      "valid": false,
+      "rule": 20,
+      "rule_name": "timestamp",
+      "description": "29 February in a year that is not a leap year."
+    },
+    {
+      "file": "invalid/20-timestamp-offset.json",
+      "valid": false,
+      "rule": 20,
+      "rule_name": "timestamp",
+      "description": "A time with an offset instead of Z."
+    },
+    {
+      "file": "invalid/20-timestamp-no-millis.json",
+      "valid": false,
+      "rule": 20,
+      "rule_name": "timestamp",
+      "description": "A time without milliseconds."
+    },
+    {
+      "file": "invalid/20-timestamp-leap-second.json",
+      "valid": false,
+      "rule": 20,
+      "rule_name": "timestamp",
+      "description": "Second 60."
+    },
+    {
+      "file": "invalid/21-device-instance-wildcard.json",
+      "valid": false,
+      "rule": 21,
+      "rule_name": "out_of_range",
+      "description": "The wildcard device instance."
+    },
+    {
+      "file": "invalid/21-object-type-too-large.json",
+      "valid": false,
+      "rule": 21,
+      "rule_name": "out_of_range",
+      "description": "Object type 1024."
+    },
+    {
+      "file": "invalid/21-object-instance-negative.json",
+      "valid": false,
+      "rule": 21,
+      "rule_name": "out_of_range",
+      "description": "A negative object instance."
+    },
+    {
+      "file": "invalid/21-object-instance-fraction.json",
+      "valid": false,
+      "rule": 21,
+      "rule_name": "out_of_range",
+      "description": "An object instance of 3.5."
+    },
+    {
+      "file": "invalid/21-network-zero.json",
+      "valid": false,
+      "rule": 21,
+      "rule_name": "out_of_range",
+      "description": "Network number 0."
+    },
+    {
+      "file": "invalid/21-network-broadcast.json",
+      "valid": false,
+      "rule": 21,
+      "rule_name": "out_of_range",
+      "description": "Network number 65535."
+    },
+    {
+      "file": "invalid/21-unit-id-too-large.json",
+      "valid": false,
+      "rule": 21,
+      "rule_name": "out_of_range",
+      "description": "Unit id 256."
+    },
+    {
+      "file": "invalid/21-count-too-large.json",
+      "valid": false,
+      "rule": 21,
+      "rule_name": "out_of_range",
+      "description": "A count of 2^53."
+    },
+    {
+      "file": "invalid/22-name-too-long.json",
+      "valid": false,
+      "rule": 22,
+      "rule_name": "text_too_long",
+      "description": "An object name of 1025 bytes."
+    },
+    {
+      "file": "invalid/22-description-too-long.json",
+      "valid": false,
+      "rule": 22,
+      "rule_name": "text_too_long",
+      "description": "A description of 4097 bytes, 2049 characters."
+    },
+    {
+      "file": "invalid/22-raw-too-long.json",
+      "valid": false,
+      "rule": 22,
+      "rule_name": "text_too_long",
+      "description": "A raw-form unit text of 257 bytes."
+    },
+    {
+      "file": "invalid/23-raw-not-needed.json",
+      "valid": false,
+      "rule": 23,
+      "rule_name": "raw_text",
+      "description": "Plain ASCII in raw form."
+    },
+    {
+      "file": "invalid/23-raw-latin1-not-needed.json",
+      "valid": false,
+      "rule": 23,
+      "rule_name": "raw_text",
+      "description": "ISO 8859-1 text that decodes cleanly, in raw form."
+    },
+    {
+      "file": "invalid/23-raw-upper-hex.json",
+      "valid": false,
+      "rule": 23,
+      "rule_name": "raw_text",
+      "description": "Raw-form hex in upper case."
+    },
+    {
+      "file": "invalid/24-mac-upper-case.json",
+      "valid": false,
+      "rule": 24,
+      "rule_name": "identifier",
+      "description": "A MAC in upper-case hex."
+    },
+    {
+      "file": "invalid/24-mac-too-long.json",
+      "valid": false,
+      "rule": 24,
+      "rule_name": "identifier",
+      "description": "A MAC of 19 bytes."
+    },
+    {
+      "file": "invalid/24-mac-empty.json",
+      "valid": false,
+      "rule": 24,
+      "rule_name": "identifier",
+      "description": "An empty MAC."
+    },
+    {
+      "file": "invalid/24-map-digest-short.json",
+      "valid": false,
+      "rule": 24,
+      "rule_name": "identifier",
+      "description": "A map digest of 31 bytes."
+    },
+    {
+      "file": "invalid/24-endpoint-space.json",
+      "valid": false,
+      "rule": 24,
+      "rule_name": "identifier",
+      "description": "An endpoint with a space."
+    },
+    {
+      "file": "invalid/25-offered-without-value.json",
+      "valid": false,
+      "rule": 25,
+      "rule_name": "reading_shape",
+      "description": "An offered reading with no value."
+    },
+    {
+      "file": "invalid/25-not-offered-with-value.json",
+      "valid": false,
+      "rule": 25,
+      "rule_name": "reading_shape",
+      "description": "A not-offered reading that carries a value."
+    },
+    {
+      "file": "invalid/25-bacnet-error-without-class.json",
+      "valid": false,
+      "rule": 25,
+      "rule_name": "reading_shape",
+      "description": "A BACnet error without its error class."
+    },
+    {
+      "file": "invalid/25-unknown-property-as-failure.json",
+      "valid": false,
+      "rule": 25,
+      "rule_name": "reading_shape",
+      "description": "unknown-property recorded as a failure instead of as not offered."
+    },
+    {
+      "file": "invalid/25-class-with-timeout.json",
+      "valid": false,
+      "rule": 25,
+      "rule_name": "reading_shape",
+      "description": "An error class on a timeout."
+    },
+    {
+      "file": "invalid/25-modbus-error-with-class.json",
+      "valid": false,
+      "rule": 25,
+      "rule_name": "reading_shape",
+      "description": "A Modbus exception given a BACnet error class."
+    },
+    {
+      "file": "invalid/26-last-before-first.json",
+      "valid": false,
+      "rule": 26,
+      "rule_name": "time_order",
+      "description": "last_seen before first_seen."
+    },
+    {
+      "file": "invalid/26-window-reversed.json",
+      "valid": false,
+      "rule": 26,
+      "rule_name": "time_order",
+      "description": "A window that ends before it starts."
+    },
+    {
+      "file": "invalid/26-sample-outside-window.json",
+      "valid": false,
+      "rule": 26,
+      "rule_name": "time_order",
+      "description": "A last sample after the window ends."
+    },
+    {
+      "file": "invalid/26-sample-before-first-seen.json",
+      "valid": false,
+      "rule": 26,
+      "rule_name": "time_order",
+      "description": "A sample earlier than first_seen."
+    },
+    {
+      "file": "invalid/27-float32-one-register.json",
+      "valid": false,
+      "rule": 27,
+      "rule_name": "modbus_layout",
+      "description": "A float32 that spans one register."
+    },
+    {
+      "file": "invalid/27-word-order-one-register.json",
+      "valid": false,
+      "rule": 27,
+      "rule_name": "modbus_layout",
+      "description": "A word order on a one-register value."
+    },
+    {
+      "file": "invalid/27-coil-with-byte-order.json",
+      "valid": false,
+      "rule": 27,
+      "rule_name": "modbus_layout",
+      "description": "A coil with a byte order."
+    },
+    {
+      "file": "invalid/27-register-bool.json",
+      "valid": false,
+      "rule": 27,
+      "rule_name": "modbus_layout",
+      "description": "A holding register declared bool."
+    },
+    {
+      "file": "invalid/28-non-numeric-over-count.json",
+      "valid": false,
+      "rule": 28,
+      "rule_name": "stats",
+      "description": "More non-numeric samples than samples."
+    },
+    {
+      "file": "invalid/28-first-without-samples.json",
+      "valid": false,
+      "rule": 28,
+      "rule_name": "stats",
+      "description": "A first-sample time with no samples."
+    },
+    {
+      "file": "invalid/28-min-over-max.json",
+      "valid": false,
+      "rule": 28,
+      "rule_name": "stats",
+      "description": "min greater than max."
+    },
+    {
+      "file": "invalid/28-changes-too-many.json",
+      "valid": false,
+      "rule": 28,
+      "rule_name": "stats",
+      "description": "As many changes as samples."
+    },
+    {
+      "file": "invalid/28-missing-mean.json",
+      "valid": false,
+      "rule": 28,
+      "rule_name": "stats",
+      "description": "Numeric samples with no mean."
+    },
+    {
+      "file": "invalid/28-flag-over-count.json",
+      "valid": false,
+      "rule": 28,
+      "rule_name": "stats",
+      "description": "More faulted samples than samples."
+    },
+    {
+      "file": "invalid/29-histogram-unsorted.json",
+      "valid": false,
+      "rule": 29,
+      "rule_name": "histogram",
+      "description": "Histogram states out of order."
+    },
+    {
+      "file": "invalid/29-histogram-sum.json",
+      "valid": false,
+      "rule": 29,
+      "rule_name": "histogram",
+      "description": "Histogram counts that do not add up to the samples."
+    },
+    {
+      "file": "invalid/29-histogram-zero-count.json",
+      "valid": false,
+      "rule": 29,
+      "rule_name": "histogram",
+      "description": "A histogram entry with a count of 0."
+    },
+    {
+      "file": "invalid/29-histogram-min.json",
+      "valid": false,
+      "rule": 29,
+      "rule_name": "histogram",
+      "description": "A histogram whose first state is not min."
+    },
+    {
+      "file": "invalid/25-basis-wrong-kind.json",
+      "valid": false,
+      "rule": 25,
+      "rule_name": "reading_shape",
+      "description": "A BACnet reading not offered on the basis of a register map."
+    },
+    {
+      "file": "invalid/25-source-basis-on-bacnet.json",
+      "valid": false,
+      "rule": 25,
+      "rule_name": "reading_shape",
+      "description": "A BACnet reading with the basis kept for other source kinds."
+    },
+    {
+      "file": "invalid/25-reject-on-modbus.json",
+      "valid": false,
+      "rule": 25,
+      "rule_name": "reading_shape",
+      "description": "A BACnet reject recorded for a Modbus point."
+    },
+    {
+      "file": "invalid/25-unknown-property-unrecognised-reason.json",
+      "valid": false,
+      "rule": 25,
+      "rule_name": "reading_shape",
+      "description": "unknown-property recorded as a failure under a reason of a later minor version."
+    },
+    {
+      "file": "invalid/23-raw-bacnet-without-charset.json",
+      "valid": false,
+      "rule": 23,
+      "rule_name": "raw_text",
+      "description": "A BACnet raw-form text with no character set."
+    },
+    {
+      "file": "invalid/23-raw-modbus-with-charset.json",
+      "valid": false,
+      "rule": 23,
+      "rule_name": "raw_text",
+      "description": "A Modbus raw-form text with a character set."
+    },
+    {
+      "file": "invalid/30-empty-properties.json",
+      "valid": false,
+      "rule": 30,
+      "rule_name": "empty_object",
+      "description": "An empty properties object."
+    },
+    {
+      "file": "invalid/30-empty-device.json",
+      "valid": false,
+      "rule": 30,
+      "rule_name": "empty_object",
+      "description": "An empty BACnet device block."
+    },
+    {
+      "file": "invalid/30-empty-modbus-device.json",
+      "valid": false,
+      "rule": 30,
+      "rule_name": "empty_object",
+      "description": "An empty Modbus device block."
+    },
+    {
+      "file": "invalid/29-binary-without-histogram.json",
+      "valid": false,
+      "rule": 29,
+      "rule_name": "histogram",
+      "description": "A sampled binary value with no histogram."
+    },
+    {
+      "file": "invalid/29-analog-with-histogram.json",
+      "valid": false,
+      "rule": 29,
+      "rule_name": "histogram",
+      "description": "A histogram on an analog point."
+    },
+    {
+      "file": "invalid/28-mean-outside-range.json",
+      "valid": false,
+      "rule": 28,
+      "rule_name": "stats",
+      "description": "A mean above max."
+    },
+    {
+      "file": "invalid/28-changes-too-few.json",
+      "valid": false,
+      "rule": 28,
+      "rule_name": "stats",
+      "description": "Eleven distinct values reached with five changes."
+    },
+    {
+      "file": "invalid/28-mixed-without-change.json",
+      "valid": false,
+      "rule": 28,
+      "rule_name": "stats",
+      "description": "Numeric and non-numeric samples with no change between them."
+    },
+    {
+      "file": "invalid/08-rounds-to-max.json",
+      "valid": false,
+      "rule": 8,
+      "rule_name": "number_form",
+      "description": "Text that reads as the largest binary64 value but is not its canonical text."
+    },
+    {
+      "file": "invalid/09-rounds-to-infinity.json",
+      "valid": false,
+      "rule": 9,
+      "rule_name": "non_finite",
+      "description": "Text just above the largest binary64 value, which reads as infinity."
+    },
+    {
+      "file": "invalid/08-rounds-to-zero.json",
+      "valid": false,
+      "rule": 8,
+      "rule_name": "number_form",
+      "description": "Text that reads as zero."
+    },
+    {
+      "file": "invalid/15-reading-without-status.json",
+      "valid": false,
+      "rule": 15,
+      "rule_name": "missing_field",
+      "description": "A reading with no status."
+    },
+    {
+      "file": "invalid/15-raw-without-hex.json",
+      "valid": false,
+      "rule": 15,
+      "rule_name": "missing_field",
+      "description": "A raw-form text with no hex."
+    },
+    {
+      "file": "invalid/03-backslash-x.json",
+      "valid": false,
+      "rule": 3,
+      "rule_name": "syntax",
+      "description": "A backslash-x escape, which JSON does not have."
+    },
+    {
+      "file": "invalid/16-point-id-number.json",
+      "valid": false,
+      "rule": 16,
+      "rule_name": "wrong_type",
+      "also_breaks": [
+        19
+      ],
+      "description": "A point id that is a number."
+    },
+    {
+      "file": "invalid/11-text-over-string-limit.json",
+      "valid": false,
+      "rule": 11,
+      "rule_name": "limits",
+      "also_breaks": [
+        22
+      ],
+      "description": "An object name over the 8192-byte string limit."
+    },
+    {
+      "file": "invalid/22-raw-over-bound-decodable.json",
+      "valid": false,
+      "rule": 22,
+      "rule_name": "text_too_long",
+      "also_breaks": [
+        23
+      ],
+      "description": "A raw-form name of 1025 bytes that would decode as plain text."
+    },
+    {
+      "file": "invalid/15-misspelled-required-field.json",
+      "valid": false,
+      "rule": 15,
+      "rule_name": "missing_field",
+      "also_breaks": [
+        17
+      ],
+      "description": "point_id misspelled: the required field is missing and an unknown one is present."
+    },
+    {
+      "file": "invalid/29-histogram-without-numeric-samples.json",
+      "valid": false,
+      "rule": 29,
+      "rule_name": "histogram",
+      "description": "A histogram when no sample was numeric."
+    },
+    {
+      "file": "invalid/28-binary-fractional-min.json",
+      "valid": false,
+      "rule": 28,
+      "rule_name": "stats",
+      "also_breaks": [
+        29
+      ],
+      "description": "A binary value whose min is 0.5: such a sample counts as non-numeric."
+    },
+    {
+      "file": "invalid/29-life-safety-without-histogram.json",
+      "valid": false,
+      "rule": 29,
+      "rule_name": "histogram",
+      "description": "A sampled life safety point with no histogram."
+    },
+    {
+      "file": "invalid/28-one-value-but-range.json",
+      "valid": false,
+      "rule": 28,
+      "rule_name": "stats",
+      "description": "One distinct value, but min is less than max."
+    },
+    {
+      "file": "invalid/19-bad-point-id-and-first-seen.json",
+      "valid": false,
+      "rule": 19,
+      "rule_name": "point_id",
+      "also_breaks": [
+        20
+      ],
+      "description": "A bad point id and a bad first_seen: point_id is checked first."
+    },
+    {
+      "file": "invalid/27-coil-byte-order-and-reject.json",
+      "valid": false,
+      "rule": 27,
+      "rule_name": "modbus_layout",
+      "also_breaks": [
+        25
+      ],
+      "description": "A coil with a byte order and a Modbus reject reading: the source is checked first."
+    },
+    {
+      "file": "invalid/20-bad-window-end-and-negative-count.json",
+      "valid": false,
+      "rule": 20,
+      "rule_name": "timestamp",
+      "also_breaks": [
+        21
+      ],
+      "description": "A malformed window_end and a negative count: window_end comes first in the table."
+    },
+    {
+      "file": "invalid/17-unknown-member-in-offered-reading.json",
+      "valid": false,
+      "rule": 17,
+      "rule_name": "unknown_field",
+      "also_breaks": [
+        25
+      ],
+      "description": "An offered reading with no value and an unknown member: unknown members are checked first."
+    },
+    {
+      "file": "invalid/22-raw-no-charset-over-bound.json",
+      "valid": false,
+      "rule": 22,
+      "rule_name": "text_too_long",
+      "also_breaks": [
+        23
+      ],
+      "description": "A BACnet raw form with no charset and over its bound: the bound is checked first."
+    },
+    {
+      "file": "invalid/10-noncharacter.json",
+      "valid": false,
+      "rule": 10,
+      "rule_name": "forbidden_character",
+      "description": "A Unicode noncharacter written in a string."
+    },
+    {
+      "file": "invalid/28-undeclared-order-with-stats.json",
+      "valid": false,
+      "rule": 28,
+      "rule_name": "stats",
+      "description": "Statistics for a two-register value whose map declares no word or byte order."
+    },
+    {
+      "file": "invalid/25-priority-array-on-modbus.json",
+      "valid": false,
+      "rule": 25,
+      "rule_name": "reading_shape",
+      "description": "A priority array on a Modbus point."
+    }
+  ]
+}

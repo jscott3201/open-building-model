@@ -1,0 +1,4 @@
+# Test vectors are exact bytes: no line-ending conversion, no added final
+# newline. Some invalid vectors are deliberately not UTF-8.
+spec/evidence/vectors/valid/*.json -text
+spec/evidence/vectors/invalid/*.json -text

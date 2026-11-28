@@ -2,11 +2,16 @@
 
 Open Rust crates for building site models: the evidence record, the site model snapshot, rule binding and a rules-based mapper.
 
-Status: starting. The workspace holds one crate so far.
+Status: starting.
 
 | Crate | What it is |
 | --- | --- |
+| [`obm-evidence`](crates/obm-evidence) | The evidence record: types, a strict parser and validator, and the canonical serializer. |
 | [`obm-profile`](crates/obm-profile) | The ontology profile pin: for each asset its name, source URL and SHA-256, and a pure function that verifies bytes against a pin. |
+
+## The evidence record
+
+An evidence record describes one object found on a building network, such as a BACnet object or a Modbus register, exactly as the source offered it and with nothing guessed. It is the only input to mapping. The format is specified in [`spec/evidence/README.md`](spec/evidence/README.md): every field, its limits, a canonical JSON encoding that two implementations write byte for byte, numbered validation rules, and how the format may change once it is frozen. Test vectors are in [`spec/evidence/vectors/`](spec/evidence/vectors).
 
 ## The profile
 

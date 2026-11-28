@@ -36,6 +36,11 @@ const ARCHIVE_SUFFIXES: &[&str] = &[
     "zip", "gz", "tgz", "tar", "bz2", "tbz", "tbz2", "xz", "txz", "zst", "7z", "rar",
 ];
 
+/// File name suffixes of compiled Python, which embed the absolute path of
+/// the checkout they were made in. They may never be tracked, nor anything
+/// in a `__pycache__` folder.
+const COMPILED_SUFFIXES: &[&str] = &["pyc", "pyo"];
+
 /// Returns true if a file with this suffix may never be tracked.
 fn always_forbidden(suffix: &str) -> bool {
     RDF_SUFFIXES.contains(&suffix) || ARCHIVE_SUFFIXES.contains(&suffix)
@@ -76,6 +81,18 @@ fn suffixes(path: &str) -> Vec<String> {
 /// Returns why `path` may not be tracked, or `None` if it may.
 fn forbidden(path: &str, exceptions: &[Exception]) -> Option<String> {
     let suffixes = suffixes(path);
+    let in_cache_folder = path
+        .split(['/', '\\'])
+        .any(|part| part.trim() == "__pycache__");
+    if in_cache_folder
+        || suffixes
+            .iter()
+            .any(|suffix| COMPILED_SUFFIXES.contains(&suffix.as_str()))
+    {
+        return Some(format!(
+            "{path}: compiled Python files are not committed; they embed local paths and change on every run"
+        ));
+    }
     if let Some(suffix) = suffixes.iter().find(|suffix| always_forbidden(suffix)) {
         return Some(format!(
             "{path}: `.{suffix}` files (ontology files and archives) are not committed to this repository"
@@ -345,6 +362,11 @@ mod tests {
             "bundle.tar.xz",
             "bundle.zst",
             "bundle.7z",
+            // Compiled Python.
+            "spec/generator/__pycache__/canon.cpython-315.pyc",
+            "tool.pyc",
+            "tool.pyo",
+            "spec/__pycache__/notes.txt",
         ] {
             assert!(forbidden(path, &[]).is_some(), "{path:?} must be forbidden");
         }
@@ -364,6 +386,8 @@ mod tests {
             ".gitignore",
             ".config/nextest.toml",
             "data/vectors.json",
+            "spec/evidence/generator/gen.py",
+            "pycache/readme.md",
         ] {
             assert_eq!(forbidden(path, &[]), None, "{path} must be allowed");
         }
