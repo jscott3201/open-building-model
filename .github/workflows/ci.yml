@@ -26,11 +26,14 @@ env:
   NEXTEST_VERSION: "0.9.152"
   CARGO_DENY_VERSION: "0.20.2"
 
+# Runner images are named by release, not `latest`, so the image changes in
+# a pull request and not on its own, and both architectures run the same
+# release: `ubuntu-24.04` and `ubuntu-24.04-arm`.
 jobs:
   # Every step of the gate, on x86-64 Linux.
   gate:
     name: gate
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -98,7 +101,7 @@ jobs:
   # Cargo.toml; the first step fails when they differ.
   msrv:
     name: msrv
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       MSRV: "1.98"
@@ -129,7 +132,7 @@ jobs:
     name: CI OK
     if: ${{ always() }}
     needs: [gate, test-arm64, msrv]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Every job passed

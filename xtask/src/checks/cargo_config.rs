@@ -1,4 +1,5 @@
-//! Committed cargo configuration holds aliases and nothing else.
+//! Committed cargo configuration holds the aliases the repository needs and
+//! nothing else.
 //!
 //! A `.cargo/config.toml` can hand the compiler flags (`[build] rustflags`,
 //! `[target.<triple>] rustflags`), a wrapper (`[build] rustc-wrapper`) or
@@ -7,6 +8,10 @@
 //! repository, at any depth, may hold one table: `[alias]`. A file that does
 //! not parse fails too.
 //!
+//! An alias can switch a step off as well: with `deny = "help"`, the gate's
+//! `cargo deny --locked check` prints help and exits 0. So `[alias]` may
+//! define only the names in [`ALLOWED_ALIASES`].
+//!
 //! Out of reach: a cargo config outside the repository, such as the one in
 //! a contributor's home folder. CI runs on a clean machine and is the
 //! authority.
@@ -14,6 +19,9 @@
 use toml::Table;
 
 use crate::tree::{Finding, Tree};
+
+/// The alias names a committed cargo config may define.
+pub const ALLOWED_ALIASES: &[&str] = &["xtask"];
 
 /// Whether `path` is a cargo configuration file.
 fn is_cargo_config(path: &str) -> bool {
@@ -36,14 +44,34 @@ pub fn check(tree: &Tree) -> Result<Vec<Finding>, String> {
                 continue;
             }
         };
-        for key in table.keys().filter(|key| *key != "alias") {
-            findings.push(Finding::file(
-                path,
-                format!(
-                    "`{key}` is not allowed in committed cargo config, which may hold only \
-                     `[alias]`: it could pass flags to the compiler and switch lints off"
-                ),
-            ));
+        for (key, value) in &table {
+            if key != "alias" {
+                findings.push(Finding::file(
+                    path,
+                    format!(
+                        "`{key}` is not allowed in committed cargo config, which may hold only \
+                         `[alias]`: it could pass flags to the compiler and switch lints off"
+                    ),
+                ));
+                continue;
+            }
+            let Some(aliases) = value.as_table() else {
+                findings.push(Finding::file(path, "`alias` must be a table"));
+                continue;
+            };
+            for name in aliases
+                .keys()
+                .filter(|name| !ALLOWED_ALIASES.contains(&name.as_str()))
+            {
+                findings.push(Finding::file(
+                    path,
+                    format!(
+                        "the alias `{name}` is not allowed in committed cargo config, which may \
+                         define only `{}`: an alias can replace a cargo command the gate runs",
+                        ALLOWED_ALIASES.join("`, `")
+                    ),
+                ));
+            }
         }
     }
     Ok(findings)
@@ -81,7 +109,7 @@ mod tests {
     fn a_config_with_only_aliases_passes() {
         let fixture = Fixture::new()
             .file(".cargo/config.toml", ALIAS)
-            .file("crates/a/.cargo/config.toml", "alias.t = \"test\"\n")
+            .file("crates/a/.cargo/config.toml", "alias.xtask = \"run\"\n")
             .file(
                 "docs/cargo/config.toml",
                 "[build]\nrustflags = [\"-Awarnings\"]\n",
@@ -91,6 +119,38 @@ mod tests {
                 "[build]\nrustflags = [\"-Awarnings\"]\n",
             );
         assert_eq!(findings(&fixture), NONE);
+    }
+
+    fn alias_not_allowed(path: &str, name: &str) -> String {
+        format!(
+            "{path}: the alias `{name}` is not allowed in committed cargo config, which may \
+             define only `xtask`: an alias can replace a cargo command the gate runs"
+        )
+    }
+
+    #[test]
+    fn an_alias_that_replaces_a_command_of_the_gate_fails() {
+        let config = format!("{ALIAS}deny = \"help\"\nnextest = [\"help\"]\n");
+        let fixture = Fixture::new()
+            .file(".cargo/config.toml", &config)
+            .file("crates/a/.cargo/config", "alias.t = \"test\"\n");
+        assert_eq!(
+            findings(&fixture),
+            [
+                alias_not_allowed(".cargo/config.toml", "deny"),
+                alias_not_allowed(".cargo/config.toml", "nextest"),
+                alias_not_allowed("crates/a/.cargo/config", "t"),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_alias_key_that_is_not_a_table_fails() {
+        let fixture = Fixture::new().file(".cargo/config.toml", "alias = \"x\"\n");
+        assert_eq!(
+            findings(&fixture),
+            [".cargo/config.toml: `alias` must be a table"]
+        );
     }
 
     #[test]

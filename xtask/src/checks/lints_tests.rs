@@ -83,6 +83,32 @@ fn both_lints_in_one_attribute_count() {
 }
 
 #[test]
+fn a_crate_root_outside_its_package_folder_fails() {
+    let outside = |target: &str| {
+        format!(
+            "crates/b/Cargo.toml: the crate root of target `{target}` is outside its package \
+             folder; a crate root is not borrowed from another package by path"
+        )
+    };
+    let fixture = clean()
+        .package("crates/b", "[lib]\npath = \"../a/src/lib.rs\"\n")
+        .file("crates/b/src/unused.rs", "");
+    assert_eq!(findings(&fixture), [outside("b")]);
+    // A test target is held to the same rule, and so is a root outside the
+    // repository altogether.
+    let fixture = clean()
+        .package(
+            "crates/b",
+            "[[test]]\nname = \"borrowed\"\npath = \"../a/tests/it.rs\"\n\n\
+             [[bin]]\nname = \"far\"\npath = \"../../../far.rs\"\n",
+        )
+        .file("crates/b/src/lib.rs", ROOT_OK);
+    let mut found = findings(&fixture);
+    found.sort();
+    assert_eq!(found, [outside("borrowed"), outside("far")]);
+}
+
+#[test]
 fn custom_crate_roots_are_found_from_cargo() {
     let manifest = "[package]\nname = \"b\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\
                     build = \"gen.rs\"\n\n[lints]\nworkspace = true\n\n\

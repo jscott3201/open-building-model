@@ -21,6 +21,8 @@ mod repo;
 mod steps;
 mod tree;
 mod vectors;
+#[cfg(test)]
+mod workflow;
 
 // The pin, the verify function and the cache layout are compiled in from the
 // `obm-profile` sources instead of through a dependency on the crate. The
@@ -97,7 +99,7 @@ fn usage() -> String {
 /// Reads the command line (without the program name).
 fn parse(args: &[String]) -> Result<Request, String> {
     let mut words = args.iter().map(String::as_str);
-    let command = words.next().unwrap_or("help");
+    let command = words.next().ok_or("a task is needed")?;
     let takes_profile = matches!(command, "gate" | "check");
     let mut options = Options::default();
     let mut step: Option<&'static str> = None;
@@ -281,8 +283,9 @@ mod tests {
     }
 
     #[test]
-    fn no_arguments_and_help_print_the_usage() {
-        assert_eq!(parsed(&[]), Ok(Request::Help));
+    fn no_arguments_is_an_error_and_help_prints_the_usage() {
+        assert_eq!(parsed(&[]), Err("a task is needed".to_owned()));
+        assert_eq!(parsed(&["help"]), Ok(Request::Help));
         assert_eq!(parsed(&["--help"]), Ok(Request::Help));
         assert_eq!(parsed(&["list"]), Ok(Request::List));
         let usage = usage();

@@ -44,8 +44,10 @@ pub struct Step {
 }
 
 /// Environment variables removed from every cargo child, by exact name:
-/// the nextest overrides of the strict profile, and every way to hand the
-/// compiler flags or a wrapper, which could switch warnings and lints off.
+/// the nextest overrides of the strict profile, every way to hand the
+/// compiler flags or a wrapper, which could switch warnings and lints off,
+/// and every way to name another compiler or rustdoc, which could make a
+/// failing doctest pass.
 pub const REMOVED_ENV: &[&str] = &[
     "NEXTEST_RETRIES",
     "NEXTEST_FLAKY_RESULT",
@@ -57,16 +59,23 @@ pub const REMOVED_ENV: &[&str] = &[
     "CARGO_ENCODED_RUSTDOCFLAGS",
     "RUSTC_WRAPPER",
     "RUSTC_WORKSPACE_WRAPPER",
+    "RUSTC",
+    "RUSTDOC",
+    "CARGO_BUILD_RUSTC",
+    "CARGO_BUILD_RUSTDOC",
 ];
 
 /// Endings that make any `CARGO_*` variable one to remove: cargo reads
 /// `CARGO_BUILD_RUSTFLAGS`, `CARGO_TARGET_<TRIPLE>_RUSTFLAGS`,
-/// `CARGO_BUILD_RUSTC_WRAPPER` and their like as configuration.
+/// `CARGO_BUILD_RUSTC_WRAPPER` and their like as configuration, and
+/// `CARGO_TARGET_<TRIPLE>_RUNNER` names a program to run tests and doctests
+/// with instead of running them.
 pub const REMOVED_CARGO_ENDINGS: &[&str] = &[
     "RUSTFLAGS",
     "RUSTDOCFLAGS",
     "RUSTC_WRAPPER",
     "RUSTC_WORKSPACE_WRAPPER",
+    "_RUNNER",
 ];
 
 /// Whether the environment variable `name` could loosen a cargo step.
@@ -161,7 +170,7 @@ pub const STEPS: &[Step] = &[
     ),
     step(
         "cargo-config",
-        "committed cargo config holds aliases only, so it cannot pass compiler flags",
+        "committed cargo config holds the `xtask` alias only: no compiler flags, no replaced command",
         Action::Tree(checks::cargo_config::check),
     ),
     step(
@@ -378,9 +387,11 @@ mod tests {
                 "cargo xtask check lint-allows",
                 "cargo xtask check cargo-config",
                 "cargo xtask check file-size",
+                "git ls-files -- spec/evidence/vectors",
+                "rm -r spec/evidence/vectors",
                 "python3 -B spec/evidence/generator/gen.py spec/evidence/vectors",
                 "python3 -B spec/evidence/generator/check_rfc8785.py spec/evidence/vectors",
-                "git status --porcelain --untracked-files=all -- spec/evidence/",
+                "git status --porcelain=v2 --untracked-files=all --ignored -- spec/evidence/vectors",
             ]
         );
         assert_eq!(
@@ -416,6 +427,9 @@ mod tests {
             "CARGO_BUILD_RUSTDOCFLAGS",
             "CARGO_BUILD_RUSTC_WRAPPER",
             "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER",
+            "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER",
+            "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER",
+            "CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER",
         ];
         let environment: Vec<String> = set.iter().map(|name| (*name).to_owned()).collect();
         let command = cargo_command(&["nextest".to_owned()], Path::new("."), &environment);
@@ -428,20 +442,26 @@ mod tests {
         assert_eq!(
             removed,
             [
+                "CARGO_BUILD_RUSTC",
                 "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER",
                 "CARGO_BUILD_RUSTC_WRAPPER",
+                "CARGO_BUILD_RUSTDOC",
                 "CARGO_BUILD_RUSTDOCFLAGS",
                 "CARGO_BUILD_RUSTFLAGS",
                 "CARGO_ENCODED_RUSTDOCFLAGS",
                 "CARGO_ENCODED_RUSTFLAGS",
                 "CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS",
+                "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER",
+                "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER",
                 "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTDOCFLAGS",
                 "NEXTEST_FLAKY_RESULT",
                 "NEXTEST_NO_TESTS",
                 "NEXTEST_PROFILE",
                 "NEXTEST_RETRIES",
+                "RUSTC",
                 "RUSTC_WORKSPACE_WRAPPER",
                 "RUSTC_WRAPPER",
+                "RUSTDOC",
                 "RUSTDOCFLAGS",
                 "RUSTFLAGS",
             ]
@@ -452,6 +472,8 @@ mod tests {
             "CARGO_INCREMENTAL",
             "CARGO",
             "RUSTUP_TOOLCHAIN",
+            "CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER",
+            "TEST_RUNNER",
         ] {
             assert!(!loosens(kept), "{kept} must stay");
         }

@@ -9,8 +9,9 @@
 //!   files.
 //!
 //! Lockfiles are generated and exempt, by name: any `*.lock`. Documents
-//! (Markdown and anything else not listed) are exempt by kind. Test vectors
-//! are exempt by path: everything under a folder in [`EXEMPT_FOLDERS`].
+//! and data (Markdown, JSON and anything else not listed) are exempt by
+//! kind, which covers the test vectors. No folder is exempt: a script is a
+//! script wherever it sits.
 
 use crate::tree::{Finding, Tree, extension, file_name};
 
@@ -20,17 +21,11 @@ pub const MAX_LINES: usize = 700;
 /// Extensions that make a file a source file.
 const SOURCE_EXTENSIONS: &[&str] = &["rs", "py", "sh", "bash", "zsh", "toml", "yml", "yaml"];
 
-/// Folders, with their trailing separator, whose files are test vectors:
-/// exact bytes written by a generator, not source.
-pub const EXEMPT_FOLDERS: &[&str] = &["spec/evidence/vectors/"];
-
 /// Runs the check over every file of the tree.
 pub fn check(tree: &Tree) -> Result<Vec<Finding>, String> {
     let mut findings = Vec::new();
     for path in tree.files() {
-        let exempt = file_name(path).ends_with(".lock")
-            || EXEMPT_FOLDERS.iter().any(|dir| path.starts_with(dir));
-        if exempt {
+        if file_name(path).ends_with(".lock") {
             continue;
         }
         let by_name = extension(path).is_some_and(|ext| SOURCE_EXTENSIONS.contains(&ext));
@@ -133,7 +128,7 @@ mod tests {
     }
 
     #[test]
-    fn documents_lockfiles_and_test_vectors_are_exempt() {
+    fn documents_lockfiles_and_data_are_exempt() {
         let long = lines(5000);
         let fixture = Fixture::new()
             .file("spec/evidence/README.md", &long)
@@ -143,22 +138,26 @@ mod tests {
             .file("LICENSE-MIT", &long)
             .file("data/table.json", &long)
             .file("spec/evidence/vectors/manifest.json", &long)
-            .file("spec/evidence/vectors/valid/long.yaml", &long)
-            .file("spec/evidence/vectors/invalid/script", &format!("#!{long}"));
+            .file("spec/evidence/vectors/valid/long.json", &long);
         assert_eq!(findings(&fixture), NONE);
     }
 
     #[test]
-    fn the_vector_exemption_is_one_exact_folder() {
-        let long = lines(701);
+    fn a_source_file_among_the_test_vectors_is_still_limited() {
+        let long = lines(900);
         let fixture = Fixture::new()
-            .file("spec/evidence/vectors.py", &long)
-            .file("crates/a/spec/evidence/vectors/gen.py", &long);
+            .file("spec/evidence/vectors/hide.py", &long)
+            .file("spec/evidence/vectors/valid/hide.yaml", &long)
+            .file(
+                "spec/evidence/vectors/invalid/script",
+                &format!("#!/bin/sh\n{long}"),
+            );
         assert_eq!(
             findings(&fixture),
             [
-                too_long("crates/a/spec/evidence/vectors/gen.py", 701),
-                too_long("spec/evidence/vectors.py", 701)
+                too_long("spec/evidence/vectors/hide.py", 900),
+                too_long("spec/evidence/vectors/invalid/script", 901),
+                too_long("spec/evidence/vectors/valid/hide.yaml", 900)
             ]
         );
     }

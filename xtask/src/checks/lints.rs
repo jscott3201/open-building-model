@@ -9,6 +9,9 @@
 //!   `#![forbid(unsafe_code)]` and `#![deny(missing_docs)]` itself, so the
 //!   rule still holds where the crate is built outside this workspace.
 //!   Tests, examples and benches are covered by the workspace lints.
+//! - The crate root of every target, tests and examples too, sits in its
+//!   own package folder: a root borrowed from another package by path would
+//!   build that package's code a second time, outside its own manifest.
 //! - Every `Cargo.toml` in the repository is the workspace manifest or one
 //!   of its members, so no code sits outside what the gate builds.
 //!
@@ -163,17 +166,26 @@ fn check_package(
         }
         Err(finding) => findings.push(finding),
     }
-    for target in package.targets.iter().filter(|target| target.ships()) {
-        let Some(root) = &target.root else {
+    let package_dir = manifest.strip_suffix(ROOT_MANIFEST).unwrap_or_default();
+    for target in &package.targets {
+        let Some(root) = target
+            .root
+            .as_ref()
+            .filter(|root| root.starts_with(package_dir))
+        else {
             findings.push(Finding::file(
                 manifest,
                 format!(
-                    "the crate root of target `{}` is outside the repository",
+                    "the crate root of target `{}` is outside its package folder; a crate root \
+                     is not borrowed from another package by path",
                     target.name
                 ),
             ));
             continue;
         };
+        if !target.ships() {
+            continue;
+        }
         let tokens = lex::tokens(&tree.read(root)?);
         if !has_inner_attribute(&tokens, &["forbid"], "unsafe_code") {
             findings.push(Finding::file(

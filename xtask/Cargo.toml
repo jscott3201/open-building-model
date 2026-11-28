@@ -17,5 +17,9 @@ sha2 = { workspace = true }
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
 ureq = { version = "3.5", default-features = false, features = ["rustls"] }
 
+[dev-dependencies]
+# Reads the CI workflow in the test that `CI OK` waits for every job.
+yaml-rust2 = { version = "0.13", default-features = false }
+
 [lints]
 workspace = true

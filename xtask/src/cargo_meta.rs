@@ -3,7 +3,7 @@
 //! a crate root is: `[lib] path`, `[[bin]] path`, `src/bin/<name>/main.rs`
 //! and build scripts are all in cargo's answer.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
 use serde_json::Value;
@@ -113,15 +113,20 @@ fn read_package(package: &Value, root: &Path) -> Result<Package, String> {
     })
 }
 
-/// `path` relative to `root` with `/` separators, if it is inside it.
+/// `path` relative to `root` with `/` separators, if it is inside it. A
+/// path that cannot be resolved and still steps up a folder (`..`) is not
+/// known to be inside.
 fn relative(path: &str, root: &Path) -> Option<String> {
     let path = PathBuf::from(path);
     let path = path.canonicalize().unwrap_or(path);
     let inside = path.strip_prefix(root).ok()?;
-    let parts: Vec<String> = inside
-        .components()
-        .map(|part| part.as_os_str().to_string_lossy().into_owned())
-        .collect();
+    let mut parts = Vec::new();
+    for part in inside.components() {
+        match part {
+            Component::Normal(name) => parts.push(name.to_string_lossy().into_owned()),
+            _ => return None,
+        }
+    }
     Some(parts.join("/"))
 }
 
@@ -170,6 +175,28 @@ mod tests {
             .collect();
         assert_eq!(manifests, ["crates/a/Cargo.toml", "crates/b/Cargo.toml"]);
         assert_eq!(packages[0].name, "a");
+    }
+
+    #[test]
+    fn only_a_path_known_to_be_inside_the_root_is_relative() {
+        let fixture = Fixture::new().file("crates/a/src/lib.rs", "");
+        let root = fixture.root().canonicalize().unwrap();
+        let at = |path: &str| relative(&root.join(path).to_string_lossy(), &root);
+        assert_eq!(
+            at("crates/a/src/lib.rs").as_deref(),
+            Some("crates/a/src/lib.rs")
+        );
+        assert_eq!(
+            at("crates/a/../a/src/lib.rs").as_deref(),
+            Some("crates/a/src/lib.rs")
+        );
+        // Not there, so not resolved: a `..` could lead anywhere.
+        assert_eq!(at("crates/a/../../../far.rs"), None);
+        assert_eq!(
+            at("crates/a/src/gone.rs").as_deref(),
+            Some("crates/a/src/gone.rs")
+        );
+        assert_eq!(relative("/somewhere/else/lib.rs", &root), None);
     }
 
     #[test]
