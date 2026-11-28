@@ -4,7 +4,7 @@ members = ["crates/obm-profile", "xtask"]
 
 [workspace.package]
 edition = "2024"
-rust-version = "1.97"
+rust-version = "1.98"
 authors = ["Justin Scott"]
 repository = "https://github.com/jscott3201/open-building-model"
 

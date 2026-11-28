@@ -25,6 +25,7 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 
 /// Bytes that do not match the pin they were checked against.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Mismatch {
     /// Name of the asset that was checked.
     pub name: &'static str,

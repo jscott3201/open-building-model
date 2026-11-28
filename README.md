@@ -12,15 +12,9 @@ Status: starting. The workspace holds one crate so far.
 
 The crates are built against a profile: a named, versioned set of ontology assets. The current profile is `obm-profile` version `0.1.0`.
 
-Ontology files are not part of this repository and are never committed to it. Each asset is identified by the SHA-256 of its bytes, not by an upstream version name. The pin lives in [`crates/obm-profile/src/pin.rs`](crates/obm-profile/src/pin.rs).
+Ontology files are not part of this repository and are never committed to it. Each asset is identified by the SHA-256 of its bytes, not by an upstream version name. The pin in [`crates/obm-profile/src/pin.rs`](crates/obm-profile/src/pin.rs) is the single source: for each asset it records the file name, the exact URL the bytes came from and the SHA-256.
 
-| Asset | SHA-256 |
-| --- | --- |
-| `Brick.ttl` | `f665c93e5426a66257a8f34173ceb87a4674b9b15286e0390a5a61cfb905f8a9` |
-| `Brick+imports.ttl` | `e906efcf337d51adf33307eae7456c31f54d58b450c6b15529eec83743eddf08` |
-| `Brick+extensions.ttl` | `4d3eaee871e79f94c23563790648eb5b398152767dc97feb688ca0778e971a11` |
-
-These hashes were computed on 2026-11-28 from the files of the official Brick 1.5.0 release, downloaded from `https://github.com/BrickSchema/Brick/releases/download/v1.5.0/`. The exact URL of each file is in the pin.
+The profile pins three files of the official Brick 1.5.0 release: `Brick.ttl`, `Brick+imports.ttl` and `Brick+extensions.ttl`. Their hashes were computed on 2026-11-28 from the files downloaded from `https://github.com/BrickSchema/Brick/releases/download/v1.5.0/`.
 
 ### Fetching the profile
 
@@ -28,22 +22,38 @@ These hashes were computed on 2026-11-28 from the files of the official Brick 1.
 cargo xtask fetch-profile
 ```
 
-This downloads each asset into `.obm-cache/` at the workspace root (git-ignored) and verifies it against its pin. A download that does not match is not written, and the command exits non-zero. Set `OBM_PROFILE_CACHE` to use a different cache folder.
+This downloads each asset into `.obm-cache/` at the workspace root (git-ignored) and verifies it against its pin. A download that does not match is not written, and the command exits non-zero.
 
-Building never touches the network. The build script of `obm-profile` checks the assets that are present in the cache and fails the build if one does not match its pin. Assets that have not been fetched are not an error at build time.
+Set `OBM_PROFILE_CACHE` to use a different cache folder. A relative value is resolved against the root of this repository, not against the current directory.
+
+### What is checked, and when
+
+Building never touches the network. The build script of `obm-profile` checks the assets that are present in the cache and fails the build if one does not match its pin. That check has limits:
+
+- It covers one folder: `OBM_PROFILE_CACHE` if set, otherwise `.obm-cache/` in this repository.
+- An asset that has not been fetched is not checked, and is not an error.
+- It runs when the cache folder or the pin changes, not on every build, and never at run time.
+- It can only watch a folder that exists when it runs. If `obm-profile` was last built before the cache folder existed, assets fetched afterwards are not checked at build time until the build script next runs: after a change to the pin or to `OBM_PROFILE_CACHE`, or after `cargo clean -p obm-profile`. The fetch itself verifies what it downloads.
+
+So it is not a guarantee about the bytes a program reads. Code that loads an asset must call `obm_profile::verify` on the exact bytes it is about to use.
+
+### Using `obm-profile` from another workspace
+
+When `obm-profile` is a git dependency of another workspace, the default cache folder is inside cargo's checkout of this repository, not in the consumer's workspace, and `cargo xtask fetch-profile` exists only in this repository. A consumer fetches the assets itself from the URLs in the pin, or fetches them here and points `OBM_PROFILE_CACHE` (an absolute path) at the result, and in every case calls `verify` on the bytes it uses.
 
 ## Development
 
 The toolchain is pinned in `rust-toolchain.toml`.
 
 ```sh
-cargo build --workspace
+cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo nextest run --workspace
+cargo test --doc --workspace
 cargo xtask check-repo
 ```
 
-`cargo xtask check-repo` fails if git tracks an ontology or standards file (for example any `*.ttl`), or if a crate manifest lacks the licence expression. The rules for contributors and agents are in [`AGENTS.md`](AGENTS.md).
+`cargo xtask check-repo` fails if git tracks an ontology or standards file (for example any `*.ttl`, or an archive that could hold one), or if a crate manifest lacks the licence expression. The rules for contributors and agents are in [`AGENTS.md`](AGENTS.md).
 
 ## Licence
 

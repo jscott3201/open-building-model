@@ -7,6 +7,7 @@
 
 /// One pinned asset of a profile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct AssetPin {
     /// File name of the asset, also its name in the local cache.
     pub name: &'static str,
@@ -16,8 +17,18 @@ pub struct AssetPin {
     pub sha256: &'static str,
 }
 
+impl AssetPin {
+    /// Makes a pin from a file name, the URL the bytes came from and the
+    /// SHA-256 of the bytes as 64 lowercase hex digits.
+    #[must_use]
+    pub const fn new(name: &'static str, url: &'static str, sha256: &'static str) -> Self {
+        Self { name, url, sha256 }
+    }
+}
+
 /// A named, versioned set of pinned assets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ProfilePin {
     /// Identifier of the profile.
     pub profile_id: &'static str,
@@ -29,6 +40,20 @@ pub struct ProfilePin {
 }
 
 impl ProfilePin {
+    /// Makes a profile pin from its identifier, its version and its assets.
+    #[must_use]
+    pub const fn new(
+        profile_id: &'static str,
+        profile_version: &'static str,
+        assets: &'static [AssetPin],
+    ) -> Self {
+        Self {
+            profile_id,
+            profile_version,
+            assets,
+        }
+    }
+
     /// Returns the pin of the asset with the given file name, if the profile
     /// has one.
     #[must_use]

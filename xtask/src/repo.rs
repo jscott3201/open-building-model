@@ -2,7 +2,8 @@
 //!
 //! Ontology and standards files are never committed here. Profile assets
 //! are fetched and identified by SHA-256 instead. Every crate manifest
-//! carries the repository's licence expression.
+//! carries the repository's licence expression, and this tool never depends
+//! on the `obm-profile` crate.
 
 use std::fs;
 use std::path::Path;
@@ -11,18 +12,78 @@ use std::process::Command;
 /// The licence line every crate manifest must contain.
 const LICENCE_LINE: &str = "license = \"MIT OR Apache-2.0\"";
 
-/// File extensions that may not be tracked: RDF serialisations, which is
-/// how ontologies are distributed, and PDF, which is how standards are.
-const FORBIDDEN_EXTENSIONS: &[&str] = &[
-    "ttl", "turtle", "rdf", "owl", "nt", "nq", "n3", "trig", "jsonld", "hdt", "shacl", "pdf",
+/// The manifest of this tool, as git names it.
+const XTASK_MANIFEST: &str = "xtask/Cargo.toml";
+
+/// File name suffixes of RDF serialisations and stores, which is how
+/// ontologies are distributed. They may never be tracked.
+const RDF_SUFFIXES: &[&str] = &[
+    "ttl", "turtle", "rdf", "rdfxml", "owl", "nt", "ntriples", "nq", "nquads", "n3", "trig",
+    "trix", "hdt", "shacl",
 ];
 
+/// File name suffixes of archives and compressed files, which could hide an
+/// ontology or standards file. They may never be tracked.
+const ARCHIVE_SUFFIXES: &[&str] = &[
+    "zip", "gz", "tgz", "tar", "bz2", "tbz", "tbz2", "xz", "txz", "zst", "7z", "rar",
+];
+
+/// Returns true if a file with this suffix may never be tracked.
+fn always_forbidden(suffix: &str) -> bool {
+    RDF_SUFFIXES.contains(&suffix) || ARCHIVE_SUFFIXES.contains(&suffix)
+}
+
+/// File name suffixes that may be tracked only at a path listed in
+/// [`EXCEPTIONS`]: JSON-LD, which carries ontologies but also plain test
+/// vectors, and PDF, which is how standards are distributed.
+const FORBIDDEN_UNLESS_EXCEPTED: &[&str] = &["jsonld", "pdf"];
+
+/// One tracked path that is allowed to carry a suffix from
+/// [`FORBIDDEN_UNLESS_EXCEPTED`].
+struct Exception {
+    /// The exact path, as git names it, with `/` separators.
+    path: &'static str,
+    /// Why this file is neither an ontology nor a standards file.
+    reason: &'static str,
+}
+
+/// The reviewed list of exceptions. Adding a line here is the one way to
+/// track a `.jsonld` or `.pdf` file.
+const EXCEPTIONS: &[Exception] = &[];
+
+/// Returns the dot-suffixes of the file name of `path`, lowercased, with
+/// surrounding whitespace removed. `a/Model.TTL.gz ` gives `ttl` and `gz`,
+/// and a file named `.ttl` gives `ttl`.
+fn suffixes(path: &str) -> Vec<String> {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    name.trim()
+        .to_lowercase()
+        .split('.')
+        .skip(1)
+        .map(|suffix| suffix.trim().to_owned())
+        .filter(|suffix| !suffix.is_empty())
+        .collect()
+}
+
 /// Returns why `path` may not be tracked, or `None` if it may.
-fn forbidden(path: &str) -> Option<String> {
-    let extension = Path::new(path).extension()?.to_str()?.to_ascii_lowercase();
-    FORBIDDEN_EXTENSIONS
-        .contains(&extension.as_str())
-        .then(|| format!("{path}: `.{extension}` files (ontology or standards files) are not committed to this repository"))
+fn forbidden(path: &str, exceptions: &[Exception]) -> Option<String> {
+    let suffixes = suffixes(path);
+    if let Some(suffix) = suffixes.iter().find(|suffix| always_forbidden(suffix)) {
+        return Some(format!(
+            "{path}: `.{suffix}` files (ontology files and archives) are not committed to this repository"
+        ));
+    }
+    let suffix = suffixes
+        .iter()
+        .find(|suffix| FORBIDDEN_UNLESS_EXCEPTED.contains(&suffix.as_str()))?;
+    if exceptions.iter().any(|exception| exception.path == path) {
+        return None;
+    }
+    Some(format!(
+        "{path}: `.{suffix}` files (ontology or standards files) are not committed to this \
+         repository unless the path is listed, with a reason, in the exceptions of the \
+         tracked-file check"
+    ))
 }
 
 /// Returns true if `manifest` is the text of a crate manifest, as opposed to
@@ -37,19 +98,44 @@ fn has_licence_line(manifest: &str) -> bool {
     manifest.lines().any(|line| line.trim() == LICENCE_LINE)
 }
 
-/// Lists the files git tracks under `root`, including files that are staged
-/// but not yet committed.
-fn tracked_files(root: &Path) -> Result<Vec<String>, String> {
-    let output = Command::new("git")
+/// Returns true if `manifest` names the `obm-profile` crate as a dependency
+/// of any kind: as a key, as a table, or as the package behind another name.
+fn depends_on_obm_profile(manifest: &str) -> bool {
+    manifest.lines().any(|line| {
+        let line = line.split('#').next().unwrap_or("").trim();
+        let compact: String = line.chars().filter(|c| !c.is_whitespace()).collect();
+        line.starts_with("obm-profile")
+            || line.starts_with("\"obm-profile\"")
+            || (line.starts_with('[') && line.contains("obm-profile"))
+            || compact.contains("package=\"obm-profile\"")
+    })
+}
+
+/// Returns a `git` command that runs in `root`.
+///
+/// It marks `root` as a safe directory for this one command, so that the
+/// check also works in a checkout owned by another user, as in some CI
+/// containers.
+fn git_at(root: &Path) -> Command {
+    let real_root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let mut git = Command::new("git");
+    git.arg("-c")
+        .arg(format!("safe.directory={}", real_root.display()))
         .arg("-C")
-        .arg(root)
+        .arg(root);
+    git
+}
+
+/// Lists the files the given `git` command tracks, including files that are
+/// staged but not yet committed.
+fn tracked_files(mut git: Command) -> Result<Vec<String>, String> {
+    let output = git
         .args(["ls-files", "-z"])
         .output()
         .map_err(|error| format!("cannot run git: {error}"))?;
     if !output.status.success() {
         return Err(format!(
-            "git ls-files failed in {}: {}",
-            root.display(),
+            "git ls-files failed: {}",
             String::from_utf8_lossy(&output.stderr).trim()
         ));
     }
@@ -61,21 +147,28 @@ fn tracked_files(root: &Path) -> Result<Vec<String>, String> {
         .collect())
 }
 
-/// Returns every rule violation among the tracked files under `root`.
-fn violations(root: &Path) -> Result<Vec<String>, String> {
+/// Returns every rule violation among the files `git` tracks under `root`.
+fn violations(root: &Path, git: Command) -> Result<Vec<String>, String> {
     let mut found = Vec::new();
-    for path in tracked_files(root)? {
-        if let Some(reason) = forbidden(&path) {
+    for path in tracked_files(git)? {
+        if let Some(reason) = forbidden(&path, EXCEPTIONS) {
             found.push(reason);
         }
-        if Path::new(&path).file_name().and_then(|name| name.to_str()) == Some("Cargo.toml") {
+        if path.rsplit('/').next() == Some("Cargo.toml") {
             // A tracked file can be deleted in the working tree; that is not
-            // a licence problem.
+            // a problem with its content.
             let Ok(manifest) = fs::read_to_string(root.join(&path)) else {
                 continue;
             };
             if is_crate_manifest(&manifest) && !has_licence_line(&manifest) {
                 found.push(format!("{path}: missing `{LICENCE_LINE}`"));
+            }
+            if path == XTASK_MANIFEST && depends_on_obm_profile(&manifest) {
+                found.push(format!(
+                    "{path}: xtask must not depend on obm-profile. That crate's build fails \
+                     when the cache holds a bad asset, and xtask is the tool that repairs \
+                     the cache, so it has to build in that state"
+                ));
             }
         }
     }
@@ -84,8 +177,14 @@ fn violations(root: &Path) -> Result<Vec<String>, String> {
 
 /// Checks the tracked files under `root` against the repository's rules.
 pub fn check_repo(root: &Path) -> Result<(), String> {
-    let found = violations(root)?;
+    let found = violations(root, git_at(root))?;
     if found.is_empty() {
+        for exception in EXCEPTIONS {
+            println!(
+                "check-repo: {} is tracked by exception: {}",
+                exception.path, exception.reason
+            );
+        }
         println!("check-repo: ok");
         Ok(())
     } else {
@@ -103,13 +202,38 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::process::Command;
 
-    use super::{forbidden, has_licence_line, is_crate_manifest, violations};
+    use super::{
+        EXCEPTIONS, Exception, FORBIDDEN_UNLESS_EXCEPTED, always_forbidden, depends_on_obm_profile,
+        forbidden, git_at, has_licence_line, is_crate_manifest, suffixes, violations,
+    };
 
     fn workspace_root() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .expect("xtask lives one level under the workspace root")
             .to_path_buf()
+    }
+
+    /// Returns a `git` command for `dir` that cannot be redirected by the
+    /// environment of whoever runs the tests.
+    ///
+    /// Inside a git hook, variables such as `GIT_DIR` and `GIT_INDEX_FILE`
+    /// point at the repository the hook runs for, and a test that ran
+    /// `git add` with them set would write to that repository's index. So
+    /// every `GIT_*` variable is removed, and the user's global
+    /// configuration is replaced by an empty one.
+    fn isolated_git(dir: &Path) -> Command {
+        let mut git = git_at(dir);
+        for (name, _) in std::env::vars_os() {
+            if name.to_string_lossy().starts_with("GIT_") {
+                git.env_remove(name);
+            }
+        }
+        git.env(
+            "GIT_CONFIG_GLOBAL",
+            if cfg!(windows) { "NUL" } else { "/dev/null" },
+        );
+        git
     }
 
     /// A fresh git repository for one test, outside this repository's tree
@@ -123,38 +247,62 @@ mod tests {
     }
 
     fn git(dir: &Path, args: &[&str]) {
-        let status = Command::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args(args)
-            .status()
-            .expect("run git");
+        let status = isolated_git(dir).args(args).status().expect("run git");
         assert!(status.success(), "git {args:?} failed");
     }
 
     #[test]
-    fn this_repository_tracks_no_forbidden_file_and_every_crate_is_licensed() {
-        let found = violations(&workspace_root()).expect("list tracked files");
+    fn this_repository_follows_its_own_rules() {
+        let root = workspace_root();
+        let found = violations(&root, isolated_git(&root)).expect("list tracked files");
         assert!(found.is_empty(), "{found:#?}");
     }
 
     #[test]
-    fn ontology_and_standards_extensions_are_forbidden() {
+    fn suffixes_are_every_dot_suffix_of_the_trimmed_lowercased_name() {
+        assert_eq!(suffixes("a.b/Model.TTL.gz"), ["ttl", "gz"]);
+        assert_eq!(suffixes(".ttl"), ["ttl"]);
+        assert_eq!(suffixes("dir/x.ttl "), ["ttl"]);
+        assert_eq!(suffixes("x.ttl ."), ["ttl"]);
+        assert_eq!(suffixes("ttl"), Vec::<String>::new());
+        assert_eq!(suffixes("folder.ttl/readme"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn ontology_files_and_archives_are_forbidden() {
         for path in [
             "Brick.ttl",
             "assets/Brick+imports.ttl",
             "deep/folder/model.TTL",
             "schema.owl",
             "graph.rdf",
+            "graph.rdfxml",
             "graph.nt",
+            "graph.ntriples",
             "graph.nq",
+            "graph.nquads",
             "graph.n3",
             "graph.trig",
-            "context.jsonld",
+            "graph.trix",
             "shapes.shacl",
-            "docs/standard.pdf",
+            // Hidden behind another suffix, or with no stem at all.
+            "x.ttl.gz",
+            "x.ttl.bak",
+            ".ttl",
+            "assets/.ttl",
+            // Trailing whitespace and a trailing dot.
+            "x.ttl ",
+            "x.ttl.",
+            // Archives.
+            "bundle.zip",
+            "bundle.tar",
+            "bundle.tar.gz",
+            "bundle.tgz",
+            "bundle.tar.xz",
+            "bundle.zst",
+            "bundle.7z",
         ] {
-            assert!(forbidden(path).is_some(), "{path} must be forbidden");
+            assert!(forbidden(path, &[]).is_some(), "{path:?} must be forbidden");
         }
     }
 
@@ -168,9 +316,70 @@ mod tests {
             "crates/obm-profile/src/pin.rs",
             "notes/ttl",
             "ttl.rs",
+            "folder.ttl/readme.md",
             ".gitignore",
+            ".config/nextest.toml",
+            "data/vectors.json",
         ] {
-            assert_eq!(forbidden(path), None, "{path} must be allowed");
+            assert_eq!(forbidden(path, &[]), None, "{path} must be allowed");
+        }
+    }
+
+    #[test]
+    fn json_ld_and_pdf_are_forbidden_unless_the_exact_path_is_excepted() {
+        let exceptions = [Exception {
+            path: "tests/vectors/case.jsonld",
+            reason: "a hand-written test vector",
+        }];
+        assert!(forbidden("context.jsonld", &[]).is_some());
+        assert!(forbidden("docs/standard.pdf", &[]).is_some());
+        assert_eq!(forbidden("tests/vectors/case.jsonld", &exceptions), None);
+        assert!(forbidden("tests/vectors/other.jsonld", &exceptions).is_some());
+        assert!(forbidden("docs/standard.pdf", &exceptions).is_some());
+    }
+
+    #[test]
+    fn an_exception_cannot_allow_an_ontology_file_or_an_archive() {
+        let exceptions = [
+            Exception {
+                path: "assets/model.ttl",
+                reason: "not allowed whatever the reason",
+            },
+            Exception {
+                path: "assets/case.jsonld.gz",
+                reason: "not allowed whatever the reason",
+            },
+        ];
+        assert!(forbidden("assets/model.ttl", &exceptions).is_some());
+        assert!(forbidden("assets/case.jsonld.gz", &exceptions).is_some());
+    }
+
+    #[test]
+    fn every_listed_exception_is_needed_and_has_a_reason() {
+        for exception in EXCEPTIONS {
+            assert!(
+                !exception.reason.trim().is_empty(),
+                "{} needs a reason",
+                exception.path
+            );
+            assert!(
+                forbidden(exception.path, &[]).is_some(),
+                "{} does not need an exception",
+                exception.path
+            );
+            assert_eq!(
+                forbidden(exception.path, EXCEPTIONS),
+                None,
+                "{} cannot be excepted",
+                exception.path
+            );
+        }
+    }
+
+    #[test]
+    fn the_two_suffix_lists_do_not_overlap() {
+        for suffix in FORBIDDEN_UNLESS_EXCEPTED {
+            assert!(!always_forbidden(suffix), "{suffix}");
         }
     }
 
@@ -179,12 +388,12 @@ mod tests {
         let dir = scratch_repo("ttl");
         fs::write(dir.join("README.md"), "ok\n").expect("write file");
         git(&dir, &["add", "README.md"]);
-        assert_eq!(violations(&dir), Ok(Vec::new()));
+        assert_eq!(violations(&dir, isolated_git(&dir)), Ok(Vec::new()));
 
         fs::create_dir_all(dir.join("assets")).expect("create folder");
         fs::write(dir.join("assets/added.ttl"), "placeholder\n").expect("write file");
         git(&dir, &["add", "assets/added.ttl"]);
-        let found = violations(&dir).expect("list tracked files");
+        let found = violations(&dir, isolated_git(&dir)).expect("list tracked files");
         assert_eq!(found.len(), 1, "{found:#?}");
         assert!(found[0].starts_with("assets/added.ttl:"), "{found:#?}");
 
@@ -212,11 +421,54 @@ mod tests {
         )
         .expect("write file");
         git(&dir, &["add", "."]);
-        let found = violations(&dir).expect("list tracked files");
+        let found = violations(&dir, isolated_git(&dir)).expect("list tracked files");
         assert_eq!(found.len(), 1, "{found:#?}");
         assert!(found[0].starts_with("b/Cargo.toml:"), "{found:#?}");
 
         fs::remove_dir_all(dir).expect("remove scratch folder");
+    }
+
+    #[test]
+    fn an_xtask_that_depends_on_obm_profile_fails_the_check() {
+        let dir = scratch_repo("xtask-dependency");
+        fs::create_dir_all(dir.join("xtask")).expect("create folder");
+        fs::write(
+            dir.join("xtask/Cargo.toml"),
+            "[package]\nname = \"xtask\"\nlicense = \"MIT OR Apache-2.0\"\n\n\
+             [dependencies]\nobm-profile = { path = \"../crates/obm-profile\" }\n",
+        )
+        .expect("write file");
+        git(&dir, &["add", "."]);
+        let found = violations(&dir, isolated_git(&dir)).expect("list tracked files");
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert!(
+            found[0].starts_with("xtask/Cargo.toml: xtask must not depend on obm-profile"),
+            "{found:#?}"
+        );
+
+        fs::remove_dir_all(dir).expect("remove scratch folder");
+    }
+
+    #[test]
+    fn every_way_of_naming_the_dependency_is_seen() {
+        for manifest in [
+            "[dependencies]\nobm-profile = \"0.1\"\n",
+            "[dependencies]\nobm-profile.workspace = true\n",
+            "[dependencies]\n\"obm-profile\" = \"0.1\"\n",
+            "[dependencies.obm-profile]\npath = \"../crates/obm-profile\"\n",
+            "[build-dependencies]\n  obm-profile = { workspace = true }\n",
+            "[dependencies]\nprofile = { package = \"obm-profile\", version = \"0.1\" }\n",
+            "[dependencies]\nprofile = { package=\"obm-profile\" }\n",
+        ] {
+            assert!(depends_on_obm_profile(manifest), "{manifest}");
+        }
+        for manifest in [
+            "[dependencies]\nsha2 = \"0.11\"\n",
+            "[dependencies]\n# obm-profile = \"0.1\"\n",
+            "[package]\ndescription = \"Tasks around obm-profile assets\"\n",
+        ] {
+            assert!(!depends_on_obm_profile(manifest), "{manifest}");
+        }
     }
 
     #[test]

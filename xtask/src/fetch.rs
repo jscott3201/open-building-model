@@ -4,6 +4,9 @@
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
+use std::time::Duration;
+
+use ureq::Agent;
 
 use crate::cache;
 use crate::pin::{AssetPin, PROFILE};
@@ -11,6 +14,10 @@ use crate::verify::verify;
 
 /// Upper bound on the size of one downloaded asset.
 const MAX_ASSET_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Upper bound on the time one download may take, from the first connection
+/// to the last byte of the body.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// What happened to one asset.
 #[derive(Debug, PartialEq, Eq)]
@@ -36,10 +43,11 @@ pub fn fetch_profile(workspace_root: &Path) -> Result<(), String> {
         PROFILE.profile_version,
         cache::profile_dir(&cache_root, &PROFILE).display()
     );
+    let agent = agent();
     let mut failures = 0_usize;
     for asset in PROFILE.assets {
         let path = cache::asset_path(&cache_root, &PROFILE, asset);
-        match fetch_asset(asset, &path, download) {
+        match fetch_asset(asset, &path, |url| download(&agent, url)) {
             Ok(outcome) => {
                 let note = match outcome {
                     Outcome::AlreadyCached => "ok (cached)",
@@ -92,11 +100,21 @@ fn fetch_asset(
         .parent()
         .ok_or_else(|| format!("{} has no parent folder", path.display()))?;
     fs::create_dir_all(dir).map_err(|error| format!("cannot create {}: {error}", dir.display()))?;
-    let partial = dir.join(format!("{}.part", asset.name));
-    fs::write(&partial, &bytes)
-        .map_err(|error| format!("cannot write {}: {error}", partial.display()))?;
-    fs::rename(&partial, path)
-        .map_err(|error| format!("cannot move into place {}: {error}", path.display()))?;
+    // The name carries the process id so that two fetches running at once do
+    // not write the same partial file.
+    let partial = dir.join(format!("{}.{}.part", asset.name, std::process::id()));
+    let written = fs::write(&partial, &bytes)
+        .map_err(|error| format!("cannot write {}: {error}", partial.display()))
+        .and_then(|()| {
+            fs::rename(&partial, path)
+                .map_err(|error| format!("cannot move into place {}: {error}", path.display()))
+        });
+    if let Err(message) = written {
+        // Best effort: the partial file may not exist, and the error that
+        // matters is the one already in hand.
+        let _ = fs::remove_file(&partial);
+        return Err(message);
+    }
 
     Ok(if had_bad_cache {
         Outcome::Replaced
@@ -105,9 +123,19 @@ fn fetch_asset(
     })
 }
 
+/// Makes the HTTP agent: HTTPS only, with one time limit over the whole of
+/// each request, redirects and body included.
+fn agent() -> Agent {
+    Agent::config_builder()
+        .https_only(true)
+        .timeout_global(Some(REQUEST_TIMEOUT))
+        .build()
+        .new_agent()
+}
+
 /// Downloads `url` over HTTPS and returns the response body.
-fn download(url: &str) -> Result<Vec<u8>, String> {
-    let mut response = ureq::get(url).call().map_err(|error| error.to_string())?;
+fn download(agent: &Agent, url: &str) -> Result<Vec<u8>, String> {
+    let mut response = agent.get(url).call().map_err(|error| error.to_string())?;
     response
         .body_mut()
         .with_config()

@@ -1,0 +1,21 @@
+# Test runner configuration. Doctests are not run by nextest: use
+# `cargo test --doc --workspace` for those.
+
+nextest-version = { required = "0.9.150", recommended = "0.9.152" }
+
+# Strict by default: a test that is flaky, slow, or leaks a process fails.
+[profile.default]
+fail-fast = true
+retries = 0
+flaky-result = "fail"
+slow-timeout = { period = "60s", terminate-after = 2, on-timeout = "fail" }
+leak-timeout = { period = "2s", result = "fail" }
+global-timeout = "15m"
+
+# For CI: run everything, and write a JUnit report.
+[profile.ci]
+fail-fast = false
+failure-output = "immediate-final"
+
+[profile.ci.junit]
+path = "junit.xml"

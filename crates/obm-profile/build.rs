@@ -2,8 +2,12 @@
 //! its pin.
 //!
 //! It reads only the local cache. It never touches the network, and an
-//! asset that is absent from the cache is not an error here: fetching is
-//! `cargo xtask fetch-profile`.
+//! asset that is absent from the cache is not checked and is not an error
+//! here: fetching is `cargo xtask fetch-profile` in the open-building-model
+//! repository.
+//!
+//! The script reruns when the cache folder changes, not on every build, and
+//! it says nothing about the bytes a program reads at run time.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
@@ -48,19 +52,32 @@ fn main() -> ExitCode {
     let workspace_root = PathBuf::from(manifest_dir).join("..").join("..");
     let cache_root = cache::cache_root(&workspace_root);
 
+    // Watch only a folder that exists. Cargo treats a watched path that does
+    // not exist as always changed, which would rebuild this crate and all
+    // that depends on it on every invocation. Cargo scans a watched folder,
+    // so watching the profile folder covers every asset in it, and watching
+    // the cache root covers the profile folder appearing. When neither
+    // exists nothing is watched, so a cache created later is not noticed
+    // until this script next runs for another reason. Assets fetched in the
+    // meantime are verified by the fetch itself.
+    let profile_dir = cache::profile_dir(&cache_root, &pin::PROFILE);
+    if profile_dir.is_dir() {
+        println!("cargo::rerun-if-changed={}", profile_dir.display());
+    } else if cache_root.is_dir() {
+        println!("cargo::rerun-if-changed={}", cache_root.display());
+    }
+
     let mut failed = false;
     for asset in pin::PROFILE.assets {
         let path = cache::asset_path(&cache_root, &pin::PROFILE, asset);
-        // A path that does not exist yet makes cargo rerun this script on
-        // every build, which is what lets it notice the asset appearing.
-        println!("cargo::rerun-if-changed={}", path.display());
         match fs::read(&path) {
             Ok(bytes) => {
                 if let Err(mismatch) = verify::verify(asset, &bytes) {
                     failed = true;
                     println!(
-                        "cargo::error={mismatch} (cached at {}). Delete the file or run \
-                         `cargo xtask fetch-profile` to replace it.",
+                        "cargo::error={mismatch} (cached at {}). Delete the file, or run \
+                         `cargo xtask fetch-profile` in the open-building-model repository \
+                         to replace it.",
                         path.display()
                     );
                 }
