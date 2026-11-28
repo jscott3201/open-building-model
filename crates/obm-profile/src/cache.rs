@@ -17,8 +17,9 @@ use crate::pin::{AssetPin, ProfilePin};
 /// instead of the default folder in the workspace.
 pub const CACHE_ENV_VAR: &str = "OBM_PROFILE_CACHE";
 
-/// Name of the default cache folder, directly under the workspace root. It
-/// is listed in `.gitignore`.
+/// Name of the default cache folder, directly under the workspace root. The
+/// repository tracks it through an empty marker file and ignores the rest
+/// of its contents.
 pub const CACHE_DIR_NAME: &str = ".obm-cache";
 
 /// Returns the cache root: the value of [`CACHE_ENV_VAR`] when it is set and

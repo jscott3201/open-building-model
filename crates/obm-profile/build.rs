@@ -56,10 +56,12 @@ fn main() -> ExitCode {
     // not exist as always changed, which would rebuild this crate and all
     // that depends on it on every invocation. Cargo scans a watched folder,
     // so watching the profile folder covers every asset in it, and watching
-    // the cache root covers the profile folder appearing. When neither
-    // exists nothing is watched, so a cache created later is not noticed
-    // until this script next runs for another reason. Assets fetched in the
-    // meantime are verified by the fetch itself.
+    // the cache root covers the profile folder appearing. The default cache
+    // root is tracked in the repository, so it always exists there. When
+    // `OBM_PROFILE_CACHE` names a folder that does not exist, nothing is
+    // watched, and a cache created there later is not noticed until this
+    // script next runs for another reason. Assets fetched in the meantime
+    // are verified by the fetch itself.
     let profile_dir = cache::profile_dir(&cache_root, &pin::PROFILE);
     if profile_dir.is_dir() {
         println!("cargo::rerun-if-changed={}", profile_dir.display());

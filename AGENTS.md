@@ -22,7 +22,8 @@ Everything committed here, and everything written in its issues and pull request
 ## Assets by SHA-256 only
 
 - Ontology assets belong to the profile. The pin in `crates/obm-profile/src/pin.rs` records, for each asset, its file name, the exact URL it was downloaded from and the SHA-256 of its bytes. An asset is identified by that hash, never by an upstream version name.
-- `cargo xtask fetch-profile` downloads the assets into `.obm-cache/` (git-ignored) and verifies each one. It exits non-zero on any mismatch.
+- `cargo xtask fetch-profile` downloads the assets into `.obm-cache/` and verifies each one. It exits non-zero on any mismatch.
+- `.obm-cache/` is tracked only through its empty marker, `.obm-cache/.gitkeep`; everything else in it is git-ignored. Do not remove the marker: it makes the folder exist in every checkout, so the build script always has a folder to watch and never has to create one.
 - The build script of `obm-profile` never touches the network. It fails the build when an asset in the cache does not match its pin. It does not check assets that have not been fetched, and it is not a run-time guarantee: code that loads an asset calls `verify` on the exact bytes it uses.
 - `xtask` never depends on the `obm-profile` crate. It compiles the pin sources in with `#[path]`, because it is the tool that repairs a bad cache and must build when the `obm-profile` build fails. `check-repo` enforces this.
 - To change a pin: download the asset from its official source into a folder outside the repository, compute the SHA-256 yourself, update the pin and the profile version, and say in the pull request where the bytes came from and when.

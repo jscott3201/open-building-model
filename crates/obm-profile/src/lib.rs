@@ -48,11 +48,17 @@
 //!   folder or the pin changes. It does not run on every build and it never
 //!   runs at run time, so it says nothing about a file changed afterwards or
 //!   read from anywhere else.
-//! - The script can only watch a folder that exists when it runs. If the
-//!   crate was last built while the cache folder did not exist, a cache
-//!   created later is not noticed until the script next runs: after a
-//!   change to the pin or to `OBM_PROFILE_CACHE`, or after `cargo clean -p
-//!   obm-profile`.
+//! - The script can only watch a folder that exists when it runs. The
+//!   default `.obm-cache` folder is tracked (empty) in the repository, so
+//!   it always exists and assets fetched into it later are noticed. The one
+//!   remaining limit is `OBM_PROFILE_CACHE` naming a folder that does not
+//!   exist yet: a cache created there after a build is not noticed until
+//!   the script next runs, which is after a change to the pin or to
+//!   `OBM_PROFILE_CACHE`, or after `cargo clean -p obm-profile`. Create the
+//!   folder before the first build to avoid this.
+//!
+//! The guarantee is the call to [`verify()`] at run time, on the bytes
+//! used.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]

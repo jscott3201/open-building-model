@@ -15,6 +15,14 @@ const LICENCE_LINE: &str = "license = \"MIT OR Apache-2.0\"";
 /// The manifest of this tool, as git names it.
 const XTASK_MANIFEST: &str = "xtask/Cargo.toml";
 
+/// The default cache folder, as git names it, with its trailing separator.
+const CACHE_DIR_PREFIX: &str = ".obm-cache/";
+
+/// The one file git may track in the cache folder. It is empty, and it is
+/// there so that the folder exists in every checkout: the build script of
+/// `obm-profile` can only watch a folder that exists.
+const CACHE_MARKER: &str = ".obm-cache/.gitkeep";
+
 /// File name suffixes of RDF serialisations and stores, which is how
 /// ontologies are distributed. They may never be tracked.
 const RDF_SUFFIXES: &[&str] = &[
@@ -153,6 +161,10 @@ fn violations(root: &Path, git: Command) -> Result<Vec<String>, String> {
     for path in tracked_files(git)? {
         if let Some(reason) = forbidden(&path, EXCEPTIONS) {
             found.push(reason);
+        } else if path.starts_with(CACHE_DIR_PREFIX) && path != CACHE_MARKER {
+            found.push(format!(
+                "{path}: nothing in the cache folder is committed except `{CACHE_MARKER}`"
+            ));
         }
         if path.rsplit('/').next() == Some("Cargo.toml") {
             // A tracked file can be deleted in the working tree; that is not
@@ -203,8 +215,9 @@ mod tests {
     use std::process::Command;
 
     use super::{
-        EXCEPTIONS, Exception, FORBIDDEN_UNLESS_EXCEPTED, always_forbidden, depends_on_obm_profile,
-        forbidden, git_at, has_licence_line, is_crate_manifest, suffixes, violations,
+        CACHE_MARKER, EXCEPTIONS, Exception, FORBIDDEN_UNLESS_EXCEPTED, always_forbidden,
+        depends_on_obm_profile, forbidden, git_at, has_licence_line, is_crate_manifest, suffixes,
+        tracked_files, violations,
     };
 
     fn workspace_root() -> PathBuf {
@@ -256,6 +269,37 @@ mod tests {
         let root = workspace_root();
         let found = violations(&root, isolated_git(&root)).expect("list tracked files");
         assert!(found.is_empty(), "{found:#?}");
+    }
+
+    #[test]
+    fn the_cache_folder_is_tracked_through_its_empty_marker_only() {
+        let root = workspace_root();
+        let tracked = tracked_files(isolated_git(&root)).expect("list tracked files");
+        assert!(
+            tracked.iter().any(|path| path == CACHE_MARKER),
+            "{CACHE_MARKER} must be tracked so that the cache folder exists in every checkout"
+        );
+        let marker = fs::read(root.join(CACHE_MARKER)).expect("read the marker");
+        assert!(marker.is_empty(), "{CACHE_MARKER} must be empty");
+    }
+
+    #[test]
+    fn a_file_committed_into_the_cache_folder_fails_the_check() {
+        let dir = scratch_repo("cache-folder");
+        fs::create_dir_all(dir.join(".obm-cache/profile")).expect("create folder");
+        fs::write(dir.join(CACHE_MARKER), "").expect("write file");
+        fs::write(dir.join(".obm-cache/profile/asset.bin"), "x").expect("write file");
+        fs::write(dir.join(".obm-cache/notes.md"), "x").expect("write file");
+        git(&dir, &["add", "."]);
+        let found = violations(&dir, isolated_git(&dir)).expect("list tracked files");
+        assert_eq!(found.len(), 2, "{found:#?}");
+        assert!(found[0].starts_with(".obm-cache/notes.md:"), "{found:#?}");
+        assert!(
+            found[1].starts_with(".obm-cache/profile/asset.bin:"),
+            "{found:#?}"
+        );
+
+        fs::remove_dir_all(dir).expect("remove scratch folder");
     }
 
     #[test]
