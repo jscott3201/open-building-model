@@ -485,7 +485,7 @@ Each has a recommendation, marked.
 17. The discrete object types that require a histogram: (a) 3, 4, 5, 13, 14, 19, 21, 22, 28, 30 and 55, optional for every other type except 0, 1 and 2, including types whose values are not states, such as 23, 24, 46 and 54 *(recommended)*; (b) only binary and multistate (3, 4, 5, 13, 14, 19); (c) a different list a reviewer names.
 18. Raw-form `charset`: (a) required for BACnet, absent for Modbus *(recommended)*; (b) always optional.
 19. A BBMD-forwarded answer from the local network: (a) `mac` is the originating device's address from the Forwarded-NPDU *(recommended)*; (b) the BBMD's address, with the original in a separate field.
-20. How text bounds are measured: (a) in the form written *(recommended: checkable without decoding)*; (b) measured in the bytes offered, whatever the form.
+20. How text bounds are measured: (a) in the form written *(recommended: checkable without decoding)*; (b) in the bytes offered, whatever the form.
 21. A value on a discrete point that is not a state number: (a) counted as non-numeric *(recommended)*; (b) the histogram dropped for that window; (c) the record rejected.
 22. Statistics for a Modbus register whose map declares no byte order: (a) allowed, the register decoded high byte first as the Modbus protocol sends it; only a value of more than one register with no declared word order has no statistics, and the rule is not checked for a data type of a later minor version *(recommended: most register maps declare no byte order, and the protocol fixes it)*; (b) no statistics unless every order the value needs is declared, a byte order for every register and a word order for a value of more than one register, which leaves most register maps without statistics.
 
