@@ -1,0 +1,17 @@
+[package]
+name = "xtask"
+version = "0.0.0"
+description = "Repository tasks for open-building-model: fetch the profile assets and check what is tracked in git."
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT OR Apache-2.0"
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+sha2 = { workspace = true }
+ureq = { version = "3.5", default-features = false, features = ["rustls"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,19 @@
+[workspace]
+resolver = "3"
+members = ["crates/obm-profile", "xtask"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.97"
+authors = ["Justin Scott"]
+repository = "https://github.com/jscott3201/open-building-model"
+
+[workspace.dependencies]
+sha2 = "0.11"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
