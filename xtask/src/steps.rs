@@ -44,10 +44,16 @@ pub struct Step {
 }
 
 /// Environment variables removed from every cargo child, by exact name:
-/// the nextest overrides of the strict profile, every way to hand the
-/// compiler flags or a wrapper, which could switch warnings and lints off,
-/// and every way to name another compiler or rustdoc, which could make a
-/// failing doctest pass.
+/// the nextest overrides of the strict profile; every way to hand the
+/// compiler flags or a wrapper, which could switch warnings and lints off;
+/// every way to name another compiler, rustdoc or rustfmt, which could make
+/// a failing step pass; `RUSTC_BOOTSTRAP`, which lets a stable toolchain
+/// accept unstable features and cargo's `-Z` settings; `CLIPPY_CONF_DIR`,
+/// which points clippy at a configuration that can relax its lints;
+/// `CARGO_BUILD_TARGET`, which would lint and test another target than the
+/// one CI checks; `CARGO_BUILD_WARNINGS`, which changes how cargo treats
+/// warnings; and `CARGO_RESOLVER_LOCKFILE_PATH`, which swaps the committed
+/// `Cargo.lock` that `--locked` and cargo-deny read for another file.
 pub const REMOVED_ENV: &[&str] = &[
     "NEXTEST_RETRIES",
     "NEXTEST_FLAKY_RESULT",
@@ -61,26 +67,52 @@ pub const REMOVED_ENV: &[&str] = &[
     "RUSTC_WORKSPACE_WRAPPER",
     "RUSTC",
     "RUSTDOC",
+    "RUSTFMT",
+    "RUSTC_BOOTSTRAP",
+    "CLIPPY_CONF_DIR",
     "CARGO_BUILD_RUSTC",
     "CARGO_BUILD_RUSTDOC",
+    "CARGO_BUILD_TARGET",
+    "CARGO_BUILD_WARNINGS",
+    "CARGO_RESOLVER_LOCKFILE_PATH",
+];
+
+/// Beginnings that make a variable one to remove: `CARGO_ALIAS_<NAME>`
+/// defines an alias, which replaces an external command such as `deny` or
+/// `nextest`; `CARGO_PROFILE_<NAME>_*` changes a build profile, which can
+/// switch debug assertions and overflow checks off in the tests;
+/// `CARGO_UNSTABLE_*` sets cargo's `-Z` options; and `__CARGO_*` are cargo's
+/// own test hooks, one of which makes a stable cargo act as a nightly one.
+pub const REMOVED_PREFIXES: &[&str] = &[
+    "CARGO_ALIAS_",
+    "CARGO_PROFILE_",
+    "CARGO_UNSTABLE_",
+    "__CARGO_",
 ];
 
 /// Endings that make any `CARGO_*` variable one to remove: cargo reads
 /// `CARGO_BUILD_RUSTFLAGS`, `CARGO_TARGET_<TRIPLE>_RUSTFLAGS`,
-/// `CARGO_BUILD_RUSTC_WRAPPER` and their like as configuration, and
+/// `CARGO_BUILD_RUSTC_WRAPPER` and their like as configuration;
 /// `CARGO_TARGET_<TRIPLE>_RUNNER` names a program to run tests and doctests
-/// with instead of running them.
+/// with instead of running them; and `CARGO_TARGET_<TRIPLE>_LINKER` names a
+/// program that writes the test binaries, which could write ones that pass.
 pub const REMOVED_CARGO_ENDINGS: &[&str] = &[
     "RUSTFLAGS",
     "RUSTDOCFLAGS",
     "RUSTC_WRAPPER",
     "RUSTC_WORKSPACE_WRAPPER",
     "_RUNNER",
+    "_LINKER",
 ];
 
-/// Whether the environment variable `name` could loosen a cargo step.
+/// Whether the environment variable `name` could loosen a cargo step. Names
+/// are compared without regard to case, as Windows compares them.
 pub fn loosens(name: &str) -> bool {
-    REMOVED_ENV.contains(&name)
+    let name = name.to_ascii_uppercase();
+    REMOVED_ENV.contains(&name.as_str())
+        || REMOVED_PREFIXES
+            .iter()
+            .any(|prefix| name.starts_with(prefix))
         || (name.starts_with("CARGO_")
             && REMOVED_CARGO_ENDINGS
                 .iter()
@@ -387,11 +419,10 @@ mod tests {
                 "cargo xtask check lint-allows",
                 "cargo xtask check cargo-config",
                 "cargo xtask check file-size",
-                "git ls-files -- spec/evidence/vectors",
-                "rm -r spec/evidence/vectors",
-                "python3 -B spec/evidence/generator/gen.py spec/evidence/vectors",
-                "python3 -B spec/evidence/generator/check_rfc8785.py spec/evidence/vectors",
-                "git status --porcelain=v2 --untracked-files=all --ignored -- spec/evidence/vectors",
+                "python3 -B spec/evidence/generator/gen.py <temporary folder>/vectors",
+                "python3 -B spec/evidence/generator/check_rfc8785.py <temporary folder>/vectors",
+                "compare <temporary folder>/vectors with spec/evidence/vectors, git ls-files and \
+                 git status",
             ]
         );
         assert_eq!(
@@ -430,6 +461,23 @@ mod tests {
             "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER",
             "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER",
             "CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER",
+            "CARGO_ALIAS_DENY",
+            "CARGO_ALIAS_NEXTEST",
+            "cargo_alias_fmt",
+            "CARGO_PROFILE_TEST_DEBUG_ASSERTIONS",
+            "CARGO_PROFILE_DEV_OVERFLOW_CHECKS",
+            "CARGO_UNSTABLE_BUILD_STD",
+            "__CARGO_TEST_CHANNEL_OVERRIDE_DO_NOT_USE_THIS",
+            "CARGO_BUILD_TARGET",
+            "CARGO_BUILD_WARNINGS",
+            "CARGO_RESOLVER_LOCKFILE_PATH",
+            "RUSTFMT",
+            "RUSTC_BOOTSTRAP",
+            "CLIPPY_CONF_DIR",
+            "CARGO_BUILD_JOBS",
+            "CARGO_TARGET_DIR",
+            "CARGO_TERM_COLOR",
+            "NEXTEST_TEST_THREADS",
         ];
         let environment: Vec<String> = set.iter().map(|name| (*name).to_owned()).collect();
         let command = cargo_command(&["nextest".to_owned()], Path::new("."), &environment);
@@ -442,28 +490,42 @@ mod tests {
         assert_eq!(
             removed,
             [
+                "CARGO_ALIAS_DENY",
+                "CARGO_ALIAS_NEXTEST",
                 "CARGO_BUILD_RUSTC",
                 "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER",
                 "CARGO_BUILD_RUSTC_WRAPPER",
                 "CARGO_BUILD_RUSTDOC",
                 "CARGO_BUILD_RUSTDOCFLAGS",
                 "CARGO_BUILD_RUSTFLAGS",
+                "CARGO_BUILD_TARGET",
+                "CARGO_BUILD_WARNINGS",
                 "CARGO_ENCODED_RUSTDOCFLAGS",
                 "CARGO_ENCODED_RUSTFLAGS",
+                "CARGO_PROFILE_DEV_OVERFLOW_CHECKS",
+                "CARGO_PROFILE_TEST_DEBUG_ASSERTIONS",
+                "CARGO_RESOLVER_LOCKFILE_PATH",
+                "CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER",
                 "CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS",
                 "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER",
                 "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER",
                 "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTDOCFLAGS",
+                "CARGO_UNSTABLE_BUILD_STD",
+                "CLIPPY_CONF_DIR",
                 "NEXTEST_FLAKY_RESULT",
                 "NEXTEST_NO_TESTS",
                 "NEXTEST_PROFILE",
                 "NEXTEST_RETRIES",
                 "RUSTC",
+                "RUSTC_BOOTSTRAP",
                 "RUSTC_WORKSPACE_WRAPPER",
                 "RUSTC_WRAPPER",
                 "RUSTDOC",
                 "RUSTDOCFLAGS",
                 "RUSTFLAGS",
+                "RUSTFMT",
+                "__CARGO_TEST_CHANNEL_OVERRIDE_DO_NOT_USE_THIS",
+                "cargo_alias_fmt",
             ]
         );
         for kept in [
@@ -472,8 +534,17 @@ mod tests {
             "CARGO_INCREMENTAL",
             "CARGO",
             "RUSTUP_TOOLCHAIN",
-            "CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER",
+            "CARGO_BUILD_JOBS",
+            "CARGO_BUILD_TARGET_DIR",
+            "CARGO_TARGET_DIR",
+            "CARGO_TERM_COLOR",
+            "CARGO_NET_OFFLINE",
+            "CARGO_HTTP_TIMEOUT",
+            "NEXTEST_TEST_THREADS",
+            "RUST_TEST_THREADS",
             "TEST_RUNNER",
+            "MY_LINKER",
+            "ALIAS_DENY",
         ] {
             assert!(!loosens(kept), "{kept} must stay");
         }

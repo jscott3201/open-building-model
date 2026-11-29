@@ -12,6 +12,9 @@ const WORKFLOW: &str = ".github/workflows/ci.yml";
 /// The display name of the fan-in job.
 const FAN_IN: &str = "CI OK";
 
+/// The conditions the fan-in job may run under, after trimming.
+const ALWAYS: &[&str] = &["always()", "${{ always() }}"];
+
 /// What is wrong with the fan-in job of the workflow in `text`.
 fn fan_in_problems(text: &str) -> Result<Vec<String>, String> {
     let documents = YamlLoader::load_from_str(text)
@@ -50,13 +53,45 @@ fn fan_in_problems(text: &str) -> Result<Vec<String>, String> {
     }
     // Without it, a failed job skips the fan-in job, and a skipped required
     // check does not block a merge.
+    // Exactly that: any other condition, such as `always() && ..`, can skip
+    // it on some events.
     if !fan_in["if"]
         .as_str()
-        .is_some_and(|condition| condition.contains("always()"))
+        .is_some_and(|condition| ALWAYS.contains(&condition.trim()))
     {
         problems.push(format!(
             "`{FAN_IN}` must run with `if: ${{{{ always() }}}}`"
         ));
+    }
+    Ok(problems)
+}
+
+/// What the runner images of the workflow in `text` get wrong: every job
+/// names its image by release, never `-latest`, so the image changes only in
+/// a reviewed change. A matrix or an expression would hide the name, so
+/// `runs-on` must be a plain string.
+fn runner_problems(text: &str) -> Result<Vec<String>, String> {
+    let documents = YamlLoader::load_from_str(text)
+        .map_err(|error| format!("the workflow cannot be parsed: {error}"))?;
+    let jobs = documents
+        .first()
+        .and_then(|document| document["jobs"].as_hash())
+        .ok_or("the workflow has no `jobs` table")?;
+    let mut problems = Vec::new();
+    for (key, job) in jobs {
+        let key = key.as_str().ok_or("a job key is not a string")?;
+        match job["runs-on"].as_str() {
+            Some(image) if image.contains("latest") => problems.push(format!(
+                "job `{key}` runs on `{image}`; name the image by release instead"
+            )),
+            Some(image) if image.contains("${{") => problems.push(format!(
+                "job `{key}` names its runner with an expression; name the image by release"
+            )),
+            Some(_) => {}
+            None => problems.push(format!(
+                "job `{key}` has no plain `runs-on` image name; name the image by release"
+            )),
+        }
     }
     Ok(problems)
 }
@@ -76,6 +111,7 @@ fn the_workflow_of_this_repository_waits_for_every_job() {
     let path = crate::tree::fixture::workspace_root().join(WORKFLOW);
     let text = std::fs::read_to_string(path).expect("read the workflow");
     assert_eq!(fan_in_problems(&text).unwrap(), NONE);
+    assert_eq!(runner_problems(&text).unwrap(), NONE);
 }
 
 #[test]
@@ -129,5 +165,51 @@ fn a_workflow_without_the_fan_in_job_is_an_error() {
         fan_in_problems("jobs: [\n")
             .unwrap_err()
             .starts_with("the workflow cannot be parsed:")
+    );
+}
+
+#[test]
+fn a_fan_in_condition_other_than_always_fails() {
+    const MUST: &str = "`CI OK` must run with `if: ${{ always() }}`";
+    for condition in [
+        "always() && github.event_name == 'push'",
+        "${{ always() && github.event_name == 'push' }}",
+        "${{ always() }} && false",
+        "!always()",
+        "success() || always()",
+        "${{ failure() }}",
+        "''",
+    ] {
+        let text = workflow(&format!("    if: {condition}\n    needs: [a, b]\n"));
+        assert_eq!(fan_in_problems(&text).unwrap(), [MUST], "{condition}");
+    }
+    // A condition that is not a string at all.
+    let text = workflow("    if: true\n    needs: [a, b]\n");
+    assert_eq!(fan_in_problems(&text).unwrap(), [MUST]);
+    // Surrounding blanks, as a block scalar leaves them, are fine.
+    let text = workflow("    if: |\n      ${{ always() }}\n    needs: [a, b]\n");
+    assert_eq!(fan_in_problems(&text).unwrap(), NONE);
+}
+
+#[test]
+fn runner_images_named_by_release_pass() {
+    let text = "jobs:\n  a:\n    runs-on: ubuntu-24.04\n  b:\n    runs-on: ubuntu-24.04-arm\n";
+    assert_eq!(runner_problems(text).unwrap(), NONE);
+}
+
+#[test]
+fn a_latest_or_hidden_runner_image_fails() {
+    let text = "jobs:\n  a:\n    runs-on: ubuntu-latest\n  b:\n    runs-on: macos-latest-xlarge\n  \
+                c:\n    runs-on: ${{ matrix.os }}\n  d:\n    runs-on: [self-hosted, linux]\n  \
+                e:\n    steps: []\n";
+    assert_eq!(
+        runner_problems(text).unwrap(),
+        [
+            "job `a` runs on `ubuntu-latest`; name the image by release instead",
+            "job `b` runs on `macos-latest-xlarge`; name the image by release instead",
+            "job `c` names its runner with an expression; name the image by release",
+            "job `d` has no plain `runs-on` image name; name the image by release",
+            "job `e` has no plain `runs-on` image name; name the image by release",
+        ]
     );
 }
