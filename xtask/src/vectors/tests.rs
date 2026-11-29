@@ -29,7 +29,13 @@ fn files(generator: &str, checker: &str, vector: &str) -> Fixture {
 fn commit(fixture: Fixture) -> Fixture {
     fixture.git(&["init", "--quiet"]);
     fixture.git(&["add", "."]);
+    // Without these, a new git can start maintenance in the background
+    // after the commit, which writes into `.git` while a test compares it.
     fixture.git(&[
+        "-c",
+        "maintenance.auto=false",
+        "-c",
+        "gc.auto=0",
         "-c",
         "user.name=fixture",
         "-c",
