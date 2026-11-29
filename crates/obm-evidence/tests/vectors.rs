@@ -102,15 +102,40 @@ fn every_rule_but_the_size_limit_has_a_vector() {
     }
 }
 
+/// The manifest lists each vector once, in the folder its verdict names,
+/// and every listed file is there.
+///
+/// The folder itself is not listed here: a file git ignores, such as a
+/// `.DS_Store`, would change the result on one machine only. That a
+/// committed vector is in the manifest is checked by the gate's `vectors`
+/// step instead: the generator writes a vector only together with its
+/// manifest entry, and the step fails on any committed file under
+/// `spec/evidence/vectors/` that the generator does not write.
 #[test]
-fn every_vector_file_is_in_the_manifest() {
-    let listed: Vec<String> = manifest().into_iter().map(|vector| vector.file).collect();
-    for folder in ["valid", "invalid"] {
-        for entry in fs::read_dir(vectors_dir().join(folder)).expect("list vectors") {
-            let name = entry.expect("entry").file_name();
-            let file = format!("{folder}/{}", name.to_string_lossy());
-            assert!(listed.contains(&file), "{file} is not in the manifest");
-        }
+fn every_manifest_entry_is_a_file_in_its_folder() {
+    let mut seen = std::collections::BTreeSet::new();
+    for vector in manifest() {
+        let folder = if vector.valid { "valid/" } else { "invalid/" };
+        assert!(
+            vector.file.starts_with(folder),
+            "{} is in the wrong folder",
+            vector.file
+        );
+        assert!(
+            !vector.file[folder.len()..].contains(['/', '\\']),
+            "{} is not directly in its folder",
+            vector.file
+        );
+        assert!(
+            vectors_dir().join(&vector.file).is_file(),
+            "{} is missing",
+            vector.file
+        );
+        assert!(
+            seen.insert(vector.file.clone()),
+            "{} is listed twice",
+            vector.file
+        );
     }
 }
 

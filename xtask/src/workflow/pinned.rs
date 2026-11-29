@@ -1,10 +1,26 @@
-//! The jobs of `.github/workflows/ci.yml`, as they must be. The workflow
-//! test compares the file's `jobs` with this, so a change to what CI runs
-//! is a change to this file in the same pull request, where review sees it.
-//! Comments are left out; YAML ignores them.
+//! `.github/workflows/ci.yml` as it must be, all of it but its `name`. The
+//! workflow test compares the parsed file with this, so a change to what CI
+//! runs, or with which tools and settings, is a change to this file in the
+//! same pull request, where review sees it. Comments are left out; YAML
+//! ignores them.
 
-/// The pinned `jobs` table of `ci.yml`.
-pub const JOBS: &str = r#"jobs:
+/// The pinned `ci.yml`.
+pub const WORKFLOW: &str = r#"name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  NEXTEST_VERSION: "0.9.152"
+  CARGO_DENY_VERSION: "0.20.2"
+jobs:
   gate:
     name: gate
     runs-on: ubuntu-24.04
@@ -24,6 +40,7 @@ pub const JOBS: &str = r#"jobs:
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-nextest@${{ env.NEXTEST_VERSION }},cargo-deny@${{ env.CARGO_DENY_VERSION }}
+          fallback: none
       - name: Gate
         shell: bash
         run: |
@@ -54,6 +71,7 @@ pub const JOBS: &str = r#"jobs:
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-nextest@${{ env.NEXTEST_VERSION }}
+          fallback: none
       - name: Tests
         shell: bash
         run: |

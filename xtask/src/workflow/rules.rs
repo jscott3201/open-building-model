@@ -78,9 +78,6 @@ pub const ALLOWED_ENV: &[(&str, Level, &str)] = &[
 /// that workflow handed it.
 const REFUSED_EVENTS: &[&str] = &["pull_request_target", "workflow_run"];
 
-/// The events of `ci.yml`, exactly.
-const MAIN_EVENTS: &str = "pull_request:\npush:\n  branches: [main]\n";
-
 /// Workflows allowed a permission other than read, each with the scope and
 /// the reason. Empty: no workflow needs one.
 pub const WRITE_EXCEPTIONS: &[(&str, &str, &str)] = &[];
@@ -199,19 +196,35 @@ fn env(at: &str, level: Level, value: &Yaml, found: &mut Vec<String>) {
     }
 }
 
-/// Fails `ci.yml` when its events or its jobs are not exactly the pinned
-/// ones.
+/// Fails `ci.yml` when it is not exactly the pinned copy, its `name`
+/// aside: every other top-level key (events, permissions, concurrency, the
+/// `env` table with its values) and every job.
 pub fn pinned(workflow: &Yaml, found: &mut Vec<String>) {
-    let events = YamlLoader::load_from_str(MAIN_EVENTS).expect("the pinned events parse");
-    if workflow["on"] != events[0] {
-        found.push(format!(
-            "{MAIN}: its `on` must be exactly `pull_request` and `push` to `main`, as pinned in \
-             xtask/src/workflow/rules.rs"
-        ));
+    let expected = YamlLoader::load_from_str(pinned::WORKFLOW).expect("the pinned copy parses");
+    let expected = &expected[0];
+    let (Some(actual_keys), Some(pinned_keys)) = (workflow.as_hash(), expected.as_hash()) else {
+        found.push(format!("{MAIN}: is not a table"));
+        return;
+    };
+    let mut keys: Vec<&Yaml> = actual_keys.keys().chain(pinned_keys.keys()).collect();
+    keys.dedup();
+    let mut seen = Vec::new();
+    for key in keys {
+        let name = key.as_str().unwrap_or("?");
+        if name == "name" || name == "jobs" || seen.contains(&name) {
+            continue;
+        }
+        seen.push(name);
+        if workflow[name] != expected[name] {
+            found.push(format!(
+                "{MAIN}: `{}` differs from the pinned copy in xtask/src/workflow/pinned.rs; \
+                 change both in the same pull request",
+                shown(name)
+            ));
+        }
     }
-    let expected = YamlLoader::load_from_str(pinned::JOBS).expect("the pinned jobs parse");
-    let expected = &expected[0]["jobs"];
-    let (Some(actual), Some(pinned)) = (workflow["jobs"].as_hash(), expected.as_hash()) else {
+    let (Some(actual), Some(pinned)) = (workflow["jobs"].as_hash(), expected["jobs"].as_hash())
+    else {
         return;
     };
     for (key, job) in actual {

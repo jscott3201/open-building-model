@@ -15,7 +15,11 @@
 //! they appear in an attribute (outer, inner, inside `cfg_attr(..)`):
 //! `clippy::msrv`, which tells clippy to skip every lint that needs a newer
 //! Rust than the one named, and `rustfmt::skip` (and `rustfmt::skip::..`),
-//! which leaves code unformatted while `cargo fmt --check` passes.
+//! which leaves code unformatted while `cargo fmt --check` passes. The
+//! legacy spelling of the latter, the bare `rustfmt_skip` (as in
+//! `#[cfg_attr(rustfmt, rustfmt_skip)]`), is refused anywhere in an
+//! attribute, and so is an `allow` or `expect` of
+//! `clippy::deprecated_cfg_attr`, the lint that would otherwise flag it.
 //!
 //! # Known limit
 //!
@@ -58,7 +62,13 @@ pub const PROTECTED: &[&str] = &[
     "clippy::style",
     "clippy::suspicious",
     "rustdoc::all",
+    // Allowing it lets the legacy `#[cfg_attr(rustfmt, rustfmt_skip)]` pass
+    // clippy; see [`LEGACY_SKIP`].
+    "clippy::deprecated_cfg_attr",
 ];
+
+/// The legacy spelling of `rustfmt::skip`, still honoured by rustfmt.
+pub const LEGACY_SKIP: &str = "rustfmt_skip";
 
 /// Tool attributes no source file may carry: `(tool, name)`.
 pub const TOOL_ATTRIBUTES: &[(&str, &str)] = &[("clippy", "msrv"), ("rustfmt", "skip")];
@@ -112,6 +122,16 @@ fn closing(tokens: &[Token], open: usize, left: char, right: char) -> Option<usi
 /// tool attribute in [`TOOL_ATTRIBUTES`], at any depth.
 fn scan_attribute(path: &str, attribute: &[Token], findings: &mut Vec<Finding>) {
     for (at, token) in attribute.iter().enumerate() {
+        if token.is_ident(LEGACY_SKIP) {
+            findings.push(Finding::line(
+                path,
+                token.line,
+                format!(
+                    "`{LEGACY_SKIP}` switches part of a tool off; the gate runs clippy and \
+                     rustfmt on all code with their defaults"
+                ),
+            ));
+        }
         for (tool, name) in TOOL_ATTRIBUTES {
             let path_matches = token.is_ident(tool)
                 && attribute.get(at + 1).is_some_and(|t| t.is_punct(':'))
@@ -235,6 +255,19 @@ mod tests {
                 tool(7, "rustfmt::skip"),
                 tool(9, "rustfmt::skip"),
                 tool(11, "clippy::msrv"),
+            ]
+        );
+        // The legacy form, and the allow that keeps clippy quiet about it.
+        let source = "#[allow(clippy::deprecated_cfg_attr, reason = \"x\")]\n\
+                      #[cfg_attr(rustfmt, rustfmt_skip)]\nmod m {}\n#![rustfmt_skip]\n\
+                      #[expect(clippy::deprecated_cfg_attr)]\nfn g() {}\n";
+        assert_eq!(
+            findings(source),
+            [
+                reason(1, "allow(clippy::deprecated_cfg_attr)"),
+                tool(2, "rustfmt_skip"),
+                tool(4, "rustfmt_skip"),
+                reason(5, "expect(clippy::deprecated_cfg_attr)"),
             ]
         );
         // Text that only mentions them is fine.

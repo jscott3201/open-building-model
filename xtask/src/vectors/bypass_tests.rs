@@ -353,12 +353,44 @@ fn a_hand_built_tree_with_a_path_that_climbs_out_is_refused() {
 
 #[test]
 fn plain_paths_are_accepted_and_others_refused() {
-    for good in ["a", "spec/evidence/generator/gen.py", "a b/.c", "x..y"] {
-        assert_eq!(git::safe_path(good), Ok(()), "{good}");
+    let good = [
+        "a",
+        "spec/evidence/generator/gen.py",
+        "a b/.c",
+        "x..y",
+        "git~x",
+        "git~",
+        "a.git",
+        ".gitignore",
+    ];
+    for path in good {
+        assert_eq!(git::safe_path(path), Ok(()), "{path}");
     }
-    for bad in [
-        "", "/a", "a//b", "a/", "./a", "a/../b", "a/.git/b", "a\\b", "c:", "a\nb",
-    ] {
-        assert!(git::safe_path(bad).is_err(), "{bad}");
+    let bad = [
+        "",
+        "/a",
+        "a//b",
+        "a/",
+        "./a",
+        "a/../b",
+        "a/.git/b",
+        "a\\b",
+        "c:",
+        "a\nb",
+        "a/b ",
+        "a/b.",
+        ".git.",
+        ".git ",
+        ".GIT",
+        "git~1",
+        "a/GIT~12/b",
+        ".g\u{200c}it",
+        ".git\u{200b}",
+        "\u{202e}.git",
+        ".git\u{feff}",
+        "x\u{206a}y",
+    ];
+    for path in bad {
+        assert!(git::safe_path(path).is_err(), "{path:?}");
     }
 }

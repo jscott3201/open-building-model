@@ -132,7 +132,9 @@ impl Tree {
     /// the tree does not list: files git ignores. A check whose files are
     /// read by a tool from the disk, ignored or not, uses this to see them.
     /// The `.git` folders and the build output folder `target` at the root
-    /// are not searched, and symlinks are not followed.
+    /// are not searched, and symlinks are not followed. `wanted` decides on
+    /// the name; the checks that call this compare names without regard to
+    /// ASCII case.
     pub fn hidden(&self, wanted: &dyn Fn(&str) -> bool) -> Result<Vec<String>, String> {
         fn walk(
             tree: &Tree,
@@ -146,7 +148,7 @@ impl Tree {
             for entry in entries {
                 let entry = entry.map_err(|e| format!("cannot list a folder: {e}"))?;
                 let name = entry.file_name().to_string_lossy().into_owned();
-                if name == ".git" || (prefix.is_empty() && name == "target") {
+                if name.eq_ignore_ascii_case(".git") || (prefix.is_empty() && name == "target") {
                     continue;
                 }
                 let relative = if prefix.is_empty() {

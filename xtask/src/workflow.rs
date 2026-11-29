@@ -6,13 +6,14 @@
 //! What they enforce, over every file in `.github/workflows/` and every
 //! composite action (`action.yml`, `action.yaml`) the repository holds:
 //!
-//! - the jobs of `ci.yml` are exactly the ones pinned in
-//!   [`pinned::JOBS`], step by step: changing what CI runs means changing
-//!   that copy in the same pull request. The steps that run the gate pass
-//!   only when its last output line is [`crate::steps::passed_line`] for
-//!   the steps they ran, under `pipefail`;
-//! - `ci.yml` runs on exactly `pull_request` and `push` to `main`, and no
-//!   workflow runs on `pull_request_target` or `workflow_run`;
+//! - `ci.yml`, all of it but its `name` (its events, permissions,
+//!   concurrency, the `env` table with its values, and every job step by
+//!   step), is exactly the copy pinned in [`pinned::WORKFLOW`]: changing what
+//!   CI runs, or with which tool versions, means changing that copy in the
+//!   same pull request. The steps that run the gate pass only when its last
+//!   output line is [`crate::steps::passed_line`] for the steps they ran,
+//!   under `pipefail`, and the tool installs run with `fallback: none`;
+//! - no workflow runs on `pull_request_target` or `workflow_run`;
 //! - every workflow has a top-level `permissions` that grants only read
 //!   scopes, and so does every job that sets its own;
 //! - no workflow or job sets `defaults`, and every `env`, at the workflow,

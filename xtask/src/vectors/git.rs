@@ -79,19 +79,39 @@ pub fn head_tree(
 }
 
 /// Fails unless `path` is relative and every component of it is a plain
-/// name, so that joining it to a folder cannot leave that folder: no empty
-/// component, no `.` or `..`, no `.git` in any case, and no backslash,
-/// colon or control character, which some systems read as a separator, a
-/// drive or worse. Git never writes such a tree, but one can be built by
-/// hand (`git mktree`).
+/// name, so that joining it to a folder cannot leave that folder, on any
+/// system:
+///
+/// - no empty component, no `.` or `..`;
+/// - no backslash, colon or control character, which some systems read as
+///   a separator, a drive or worse;
+/// - no trailing space or dot, which Windows drops (`.git.` is `.git`);
+/// - no character that macOS ignores in names (zero-width and direction
+///   marks: U+200C to U+200F, U+202A to U+202E, U+206A to U+206F, U+FEFF,
+///   and the zero-width space U+200B, which looks the same),
+///   so `.git` cannot hide behind one;
+/// - no `.git` in any case, and no `git~<digits>`, the short name Windows
+///   can give `.git`.
+///
+/// Git never writes such a tree, but one can be built by hand
+/// (`git mktree`).
 pub fn safe_path(path: &str) -> Result<(), String> {
+    let ignored_by_macos = |c: char| matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{206a}'..='\u{206f}' | '\u{feff}');
+    let short_name_of_git = |part: &str| {
+        let lower = part.to_ascii_lowercase();
+        lower
+            .strip_prefix("git~")
+            .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()))
+    };
     let plain = |part: &str| {
         !part.is_empty()
             && part != "."
             && part != ".."
+            && !part.ends_with([' ', '.'])
             && !part.eq_ignore_ascii_case(".git")
+            && !short_name_of_git(part)
             && !part.contains(['\\', ':'])
-            && !part.chars().any(char::is_control)
+            && !part.chars().any(|c| c.is_control() || ignored_by_macos(c))
     };
     if !path.starts_with('/') && path.split('/').all(plain) {
         return Ok(());

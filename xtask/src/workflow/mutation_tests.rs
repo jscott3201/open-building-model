@@ -40,7 +40,7 @@ fn the_workflow_checks_the_gates_exact_final_line() {
         let expected = format!("\" = \"{line}\"\n");
         assert!(text.contains(&expected), "ci.yml does not check `{line}`");
         assert!(
-            pinned::JOBS.contains(&expected),
+            pinned::WORKFLOW.contains(&expected),
             "pinned.rs does not check `{line}`"
         );
     }
@@ -64,13 +64,63 @@ fn a_runner_or_alias_in_the_workflow_env_fails() {
         });
         assert_eq!(
             found,
-            [format!(
-                ".github/workflows/ci.yml: sets `{name}` in its workflow `env`, which is not on \
-                 the list in xtask/src/workflow/rules.rs"
-            )],
+            [
+                format!(
+                    ".github/workflows/ci.yml: sets `{name}` in its workflow `env`, which is not \
+                     on the list in xtask/src/workflow/rules.rs"
+                ),
+                pinned_key("env"),
+            ],
             "{name}"
         );
     }
+}
+
+/// The finding for a top-level key of `ci.yml` that differs from the
+/// pinned copy.
+fn pinned_key(key: &str) -> String {
+    format!(
+        ".github/workflows/ci.yml: `{key}` differs from the pinned copy in \
+         xtask/src/workflow/pinned.rs; change both in the same pull request"
+    )
+}
+
+#[test]
+fn a_changed_tool_version_or_fallback_fails() {
+    // A value is interpolated into the install action's `tool:` input, so
+    // an extra name there would install another program.
+    let found = mutated(&|text| {
+        swap(
+            text,
+            "  CARGO_DENY_VERSION: \"0.20.2\"\n",
+            "  CARGO_DENY_VERSION: \"0.20.2,some-crate\"\n",
+        )
+    });
+    assert_eq!(found, [pinned_key("env")]);
+    let found = mutated(&|text| {
+        swap(
+            text,
+            "  CARGO_TERM_COLOR: always\n",
+            "  CARGO_TERM_COLOR: never\n",
+        )
+    });
+    assert_eq!(found, [pinned_key("env")]);
+    let found = mutated(&|text| {
+        swap(
+            text,
+            "          fallback: none\n",
+            "          fallback: cargo-binstall\n",
+        )
+    });
+    assert_eq!(found, [GATE_PINNED]);
+    let found = mutated(&|text| {
+        swap(
+            text,
+            "permissions:\n  contents: read\n",
+            "permissions:\n  contents: none\n",
+        )
+    });
+    assert_eq!(found, [pinned_key("permissions")]);
 }
 
 #[test]
@@ -156,7 +206,9 @@ fn workflow_defaults_fail() {
         found,
         [
             ".github/workflows/ci.yml: sets `defaults`, which can change the shell or folder of every \
-          step; set them on the step instead"
+             step; set them on the step instead"
+                .to_owned(),
+            pinned_key("defaults"),
         ]
     );
 }
@@ -174,9 +226,9 @@ fn another_trigger_fails() {
         found,
         [
             ".github/workflows/ci.yml: runs on `pull_request_target`, which runs with the base \
-             repository's rights on code it did not check",
-            ".github/workflows/ci.yml: its `on` must be exactly `pull_request` and `push` to \
-             `main`, as pinned in xtask/src/workflow/rules.rs",
+             repository's rights on code it did not check"
+                .to_owned(),
+            pinned_key("on"),
         ]
     );
     let found = mutated(&|text| {
@@ -186,13 +238,7 @@ fn another_trigger_fails() {
             "    branches: [main, \"**\"]\n",
         )
     });
-    assert_eq!(
-        found,
-        [
-            ".github/workflows/ci.yml: its `on` must be exactly `pull_request` and `push` to `main`, \
-          as pinned in xtask/src/workflow/rules.rs"
-        ]
-    );
+    assert_eq!(found, [pinned_key("on")]);
 }
 
 #[test]

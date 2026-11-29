@@ -26,8 +26,11 @@ use crate::tree::{Finding, Tree};
 /// The alias names a committed cargo config may define.
 pub const ALLOWED_ALIASES: &[&str] = &["xtask"];
 
-/// Whether `path` is a cargo configuration file.
+/// Whether `path` is a cargo configuration file. Names are compared
+/// without regard to ASCII case, because the file systems of macOS and
+/// Windows find `.Cargo/Config` when cargo asks for `.cargo/config`.
 fn is_cargo_config(path: &str) -> bool {
+    let path = path.to_ascii_lowercase();
     let in_cargo_dir = |name: &str| {
         path.strip_suffix(name)
             .is_some_and(|dir| dir == ".cargo/" || dir.ends_with("/.cargo/"))
@@ -109,6 +112,16 @@ mod tests {
 
     const NONE: [&str; 0] = [];
     const ALIAS: &str = "# Aliases.\n[alias]\nxtask = \"run --package xtask --\"\n";
+
+    #[test]
+    fn names_are_compared_without_regard_to_case() {
+        assert!(is_cargo_config(".cargo/Config"));
+        assert!(is_cargo_config("crates/a/.Cargo/CONFIG.toml"));
+        assert!(!is_cargo_config("crates/a/cargo/config.toml"));
+        let fixture =
+            Fixture::new().file(".cargo/Config", "[build]\nrustflags = [\"-Awarnings\"]\n");
+        assert_eq!(findings(&fixture), [not_allowed(".cargo/Config", "build")]);
+    }
 
     #[test]
     fn a_cargo_config_git_ignores_fails() {
