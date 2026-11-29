@@ -1,74 +1,140 @@
 # open-building-model
 
-Open Rust crates for building site models: the evidence record, the site model snapshot, rule binding and a rules-based mapper.
+[![CI](https://github.com/jscott3201/open-building-model/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jscott3201/open-building-model/actions/workflows/ci.yml)
+![Licence: MIT OR Apache-2.0](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue)
 
-Status: starting.
+Open formats and Rust crates for turning what a building's control network offers into a checked model of the building, identified by a digest of its bytes, that fault detection rules can run against.
 
-| Crate | What it is |
-| --- | --- |
-| [`obm-evidence`](crates/obm-evidence) | The evidence record: types, a strict parser and validator, and the canonical serializer. |
-| [`obm-profile`](crates/obm-profile) | The ontology profile pin: for each asset its name, source URL and SHA-256, and a pure function that verifies bytes against a pin. |
+It is for people building analytics, fault detection or integrations on building-automation data.
 
-## The evidence record
+A building network gives you thousands of points (a point is one sensor reading or command on a device) with vendor names like `AHU3.SaTmp` and little else. To run analytics on them you need to know what each point is, which equipment it belongs to, and which inputs of which rule it feeds. open-building-model defines the data that passes between those steps, and provides reference implementations of the steps that can be open.
 
-An evidence record describes one object found on a building network, such as a BACnet object or a Modbus register, exactly as the source offered it and with nothing guessed. It is the only input to mapping. The format is specified in [`spec/evidence/README.md`](spec/evidence/README.md): every field, its limits, a canonical JSON encoding that two implementations write byte for byte, numbered validation rules, and how the format may change once it is frozen. Test vectors are in [`spec/evidence/vectors/`](spec/evidence/vectors).
+> **Status: early.** The evidence record format and its crate are complete and waiting to be frozen. The site model snapshot, the validator, the mapper and rule binding are planned. See [Progress](#progress).
 
-## The profile
+## How the pieces are meant to fit
 
-The crates are built against a profile: a named, versioned set of ontology assets. The current profile is `obm-profile` version `0.1.0`.
+```mermaid
+flowchart TD
+    net["<b>Building network</b><br/>BACnet, Modbus"]
+    scan["<b>Scanner</b>"]
+    ev[/"<b>Evidence records</b><br/>what each source offered"/]
+    map["<b>Mapper</b><br/>proposes what each point is"]
+    review["<b>Review</b><br/>a person accepts or corrects"]
+    snap[/"<b>Site model snapshot</b><br/>equipment, points, relationships"/]
+    val["<b>Validator</b>"]
+    bind["<b>Rule binding</b>"]
+    rep[/"<b>Binding report</b><br/>what bound, what did not, and why"/]
+    run["<b>Software that runs the rules</b>"]
+    rules["<b>Rule library</b>"]
 
-Ontology files are not part of this repository and are never committed to it. Each asset is identified by the SHA-256 of its bytes, not by an upstream version name. The pin in [`crates/obm-profile/src/pin.rs`](crates/obm-profile/src/pin.rs) is the single source: for each asset it records the file name, the exact URL the bytes came from and the SHA-256.
+    net --> scan --> ev --> map --> review --> snap
+    snap --> val
+    snap --> bind
+    rules --> bind
+    bind --> rep --> run
 
-The profile pins three files of the official Brick 1.5.0 release: `Brick.ttl`, `Brick+imports.ttl` and `Brick+extensions.ttl`. Their hashes were computed on 2026-11-28 from the files downloaded from `https://github.com/BrickSchema/Brick/releases/download/v1.5.0/`.
-
-### Fetching the profile
-
-```sh
-cargo xtask fetch-profile
+    classDef outside stroke-dasharray: 5 4
+    class net,scan,review,run,rules outside
 ```
 
-This downloads each asset into `.obm-cache/` at the workspace root and verifies it against its pin. The folder is tracked only through an empty marker file; its contents are git-ignored. A download that does not match is not written, and the command exits non-zero.
+Slanted boxes are documents; the other boxes are parties and steps. Solid boxes are defined or implemented in this repository; dashed boxes are outside it. The evidence record format (step 1) exists today; this repository does not include a scanner. Steps 2 to 5 are planned and are described as intended.
 
-Set `OBM_PROFILE_CACHE` to use a different cache folder. A relative value is resolved against the root of this repository, not against the current directory.
+1. **Evidence.** A scanner reads devices over BACnet and Modbus, two widely used building-automation protocols, and records one evidence record per point: where it came from, what its properties read as, and statistics of its sampled values. The record states only what the source offered. Nothing is guessed, and "not asked", "not offered", "failed" and "withheld" are kept apart because a mapper weighs them differently.
+2. **Mapping.** A mapper will read evidence and propose what each point is, in the terms of an ontology profile: a pinned version of an ontology such as [Brick](https://brickschema.org), an open vocabulary for equipment and points. A proposal is meant to become part of the model only when a reviewer accepts it.
+3. **Snapshot.** The accepted model will be written as a site model snapshot: one versioned document describing equipment, points and how they relate, identified by a digest of its bytes.
+4. **Validation.** A validator will check a snapshot and report problems in plain sentences.
+5. **Binding.** Rule binding will match each rule's declared inputs to points in the snapshot and write a binding report, so that it is known before anything runs which rules can evaluate on which equipment, and why the others cannot.
 
-### What is checked, and when
+## Design principles
 
-Building never touches the network. The build script of `obm-profile` checks the assets that are present in the cache and fails the build if one does not match its pin. That check has limits:
+- **Observations, not derivations.** A record or snapshot states facts and their source. Conclusions belong to the step that draws them, where they can be reviewed.
+- **One accepted form.** Each format has a single canonical encoding, a strict subset of [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) canonical JSON. Readers reject anything else, so a document's digest is a property of the document.
+- **Specified, then implemented.** Every format has a written specification, numbered validation rules, and test vectors produced by a second implementation that shares no code with the Rust crate. Another language can implement a format from the text and prove it with the vectors.
+- **Formats that can grow.** A reader accepts documents from a later minor version and passes on the fields it does not know, unchanged.
+- **Field text is untrusted.** Names and descriptions from devices are bounded, checked, and carried as inert hex when they cannot be shown safely.
+- **No ontology files in the repository.** Ontology assets are identified by SHA-256 and fetched on demand; none is committed here.
+- **Safe Rust.** `#![forbid(unsafe_code)]` in every crate, and the parser is tested against mutated inputs so that none makes it panic.
 
-- It covers one folder: `OBM_PROFILE_CACHE` if set, otherwise `.obm-cache/` in this repository.
-- An asset that has not been fetched is not checked, and is not an error.
-- It runs when the cache folder or the pin changes, not on every build, and never at run time.
-- It can only watch a folder that exists when it runs. `.obm-cache/` is tracked in this repository, empty apart from a marker file, so it always exists and assets fetched after a build are noticed by the next build. One limit remains: if `OBM_PROFILE_CACHE` names a folder that does not exist yet, assets fetched there after a build are not checked at build time until the build script next runs (after a change to the pin or to `OBM_PROFILE_CACHE`, or after `cargo clean -p obm-profile`). Create the folder before the first build to avoid this. The fetch itself verifies what it downloads.
+## What it will provide
 
-So it is not a guarantee about the bytes a program reads. Code that loads an asset must call `obm_profile::verify` on the exact bytes it is about to use.
+| Component | What it does | State |
+| --- | --- | --- |
+| Evidence record | The format for what a scanner found: [specification](spec/evidence/README.md), [test vectors](spec/evidence/vectors), and the [`obm-evidence`](crates/obm-evidence) crate with a strict parser, validator and canonical writer | Available, pending freeze |
+| Ontology profile | [`obm-profile`](crates/obm-profile): the pin for the ontology assets that the mapper, validator and binding crates will be built against, each asset identified by SHA-256 | Available |
+| Site model snapshot | The format for an accepted building model, with a writer and a reader | Planned |
+| Validator | Checks a snapshot against the profile and reports in plain sentences | Planned |
+| Rule binding | Matches rule inputs to points in a snapshot and writes a binding report | Planned |
+| Rules-based mapper | Proposes what points are from their evidence, with an interface for plugging in other mappers | Planned |
 
-### Using `obm-profile` from another workspace
+The intent is for each planned format to arrive the way the evidence record did: a specification with test vectors first, then the crate.
 
-When `obm-profile` is a git dependency of another workspace, the default cache folder is inside cargo's checkout of this repository, not in the consumer's workspace, and `cargo xtask fetch-profile` exists only in this repository. A consumer fetches the assets itself from the URLs in the pin, or fetches them here and points `OBM_PROFILE_CACHE` (an absolute path) at the result, and in every case calls `verify` on the bytes it uses.
+## Using the evidence record today
+
+The crates are not published to crates.io yet, and their APIs may change while they are at version 0. Depend on the repository at a commit:
+
+```toml
+[dependencies]
+obm-evidence = { git = "https://github.com/jscott3201/open-building-model", rev = "<commit>" }
+```
+
+```rust
+use obm_evidence::{Error, Rule, parse};
+
+fn main() -> Result<(), Error> {
+    let bytes = br#"{"first_seen":"2026-11-02T09:15:00.000Z","format":"obm-evidence/1.0","last_seen":"2026-11-02T09:15:00.000Z","point_id":"pt_01jd3x4q8v2n6m5r7t9w0y1z2a","source":{"device_instance":1201,"kind":"bacnet","mac":"0a","object_instance":3,"object_type":0}}"#;
+
+    // A record that parses is valid, and writes back to the same bytes.
+    let record = parse(bytes)?;
+    assert_eq!(record.to_canonical()?, bytes);
+    println!("{}", record.digest()?); // obm:evidence1:<sha-256>
+
+    // Anything else is rejected with the numbered rule it breaks.
+    let spaced = br#"{"first_seen": "2026-11-02T09:15:00.000Z"}"#;
+    assert_eq!(parse(spaced).unwrap_err().rule(), Some(Rule::Whitespace));
+    Ok(())
+}
+```
+
+### Implementing a format in another language
+
+You do not need the Rust crate. The [evidence record specification](spec/evidence/README.md) is self-contained, and [`spec/evidence/vectors/manifest.json`](spec/evidence/vectors/manifest.json) lists every vector with its digest, or with the rule an invalid one breaks. An implementation conforms when it reads each valid vector, writes back the same bytes and computes the digest the manifest gives, and rejects each invalid one. One rule has no vector file: an input over 1048576 bytes must be rejected. [Section 17 of the specification](spec/evidence/README.md#17-test-vectors) has the details. The vectors are written by a Python generator in [`spec/evidence/generator/`](spec/evidence/generator) that needs only the standard library.
+
+## Progress
+
+- **Evidence record, format 1.0:** specified, implemented and reviewed. It is settled and waiting to be frozen; after the freeze only additive changes are made within major version 1.
+- **Ontology profile 0.1.0:** pins three files of the Brick 1.5.0 release.
+- **Intended next:** the site model snapshot specification and its vectors, then the validator.
+
+Open work is tracked in [issues](https://github.com/jscott3201/open-building-model/issues), which is also the place for questions and ideas.
+
+## Related projects
+
+- [open-control-engine](https://github.com/jscott3201/open-control-engine): a deterministic Rust engine that runs building control sequences written in CDL.
+- [open-control-library](https://github.com/jscott3201/open-control-library): engine-verified fault detection rules, the kind of rule that binding connects to a building.
+- [rusty-bacnet](https://github.com/jscott3201/rusty-bacnet) and [rusty-modbus](https://github.com/jscott3201/rusty-modbus): protocol stacks a scanner can be built on.
 
 ## Development
 
-The toolchain is pinned in `rust-toolchain.toml`. One command runs every check:
+The toolchain is pinned in `rust-toolchain.toml`. One command runs every check, and CI runs the same command:
 
 ```sh
 cargo xtask gate
 ```
 
-It runs, in order: `cargo fmt --check`, clippy with warnings denied, the tests under [cargo-nextest](https://nexte.st), the doctests, [cargo-deny](https://github.com/EmbarkStudios/cargo-deny), and the repository's own checks. Those are: what git may track (`check-repo`), the lint and tool configuration (`lints`, `lint-allows`, `cargo-config`, `tool-config`), a 700-line limit on source files (`file-size`), and `vectors`, which runs the committed generator into a temporary folder outside the repository and fails unless the commit, the index and the working tree of `spec/evidence/vectors/` hold exactly what it writes; it changes nothing in the repository. It needs `cargo-nextest`, `cargo-deny`, `python3` and `git`, the `deny` step needs the network, and it stops at the first step that fails.
-
-`cargo xtask` builds with `--locked`: after adding a dependency, run a plain `cargo check` first to refresh `Cargo.lock`.
+It needs `cargo-nextest`, `cargo-deny`, `python3` and `git`, and its `deny` step needs the network. `cargo xtask` builds with `--locked`: after adding a dependency, run a plain `cargo check` first to refresh `Cargo.lock`.
 
 ```sh
 cargo xtask gate --keep-going   # run every step, then list what failed
 cargo xtask check clippy        # run one step alone
 cargo xtask list                # print the steps
+cargo xtask fetch-profile       # download and verify the ontology assets
 ```
 
-`cargo xtask check-repo` fails if git tracks an ontology or standards file (for example any `*.ttl`, or an archive that could hold one), or if a crate manifest lacks the licence expression.
+What each step enforces, and how CI is set up, is in [`AGENTS.md`](AGENTS.md). How the ontology assets are fetched, cached and verified is in the [`obm-profile` README](crates/obm-profile/README.md).
 
-CI runs on every pull request and on every push to `main`. It runs the whole gate on x86-64 Linux, runs the tests and doctests again on arm64 Linux (the evidence record's canonical bytes must not depend on the architecture), and builds the workspace and its tests on the minimum supported Rust version. A final job, `CI OK`, passes only when all of those passed.
+## Contributing
 
-The rules for contributors and agents are in [`AGENTS.md`](AGENTS.md).
+Issues and pull requests are welcome. The rules for contributors, and for coding agents, are in [`AGENTS.md`](AGENTS.md): what may be committed, the code conventions, and what the gate enforces. One matters before you start: never commit an ontology or standards file, or text copied from one.
 
 ## Licence
 
