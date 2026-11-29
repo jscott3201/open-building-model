@@ -54,7 +54,7 @@ The toolchain is pinned in `rust-toolchain.toml`. One command runs every check:
 cargo xtask gate
 ```
 
-It runs, in order: `cargo fmt --check`, clippy with warnings denied, the tests under [cargo-nextest](https://nexte.st), the doctests, [cargo-deny](https://github.com/EmbarkStudios/cargo-deny), and the repository's own checks. Those are: what git may track (`check-repo`), the lint configuration (`lints`, `lint-allows`, `cargo-config`), a 700-line limit on source files (`file-size`), and `vectors`, which deletes and regenerates the evidence test vectors in `spec/evidence/vectors/` and fails if they differ from what is committed (`git checkout -- spec/evidence/vectors` restores them). It needs `cargo-nextest`, `cargo-deny` and `python3`, the `deny` step needs the network, and it stops at the first step that fails.
+It runs, in order: `cargo fmt --check`, clippy with warnings denied, the tests under [cargo-nextest](https://nexte.st), the doctests, [cargo-deny](https://github.com/EmbarkStudios/cargo-deny), and the repository's own checks. Those are: what git may track (`check-repo`), the lint and tool configuration (`lints`, `lint-allows`, `cargo-config`, `tool-config`), a 700-line limit on source files (`file-size`), and `vectors`, which runs the committed generator into a temporary folder outside the repository and fails unless the commit, the index and the working tree of `spec/evidence/vectors/` hold exactly what it writes; it changes nothing in the repository. It needs `cargo-nextest`, `cargo-deny`, `python3` and `git`, the `deny` step needs the network, and it stops at the first step that fails.
 
 `cargo xtask` builds with `--locked`: after adding a dependency, run a plain `cargo check` first to refresh `Cargo.lock`.
 

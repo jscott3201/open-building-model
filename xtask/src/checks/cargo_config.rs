@@ -12,6 +12,9 @@
 //! `cargo deny --locked check` prints help and exits 0. So `[alias]` may
 //! define only the names in [`ALLOWED_ALIASES`].
 //!
+//! Cargo reads these files whether git ignores them or not, so a cargo
+//! config that git ignores fails, whatever it holds.
+//!
 //! Out of reach: a cargo config outside the repository, such as the one in
 //! a contributor's home folder. CI runs on a clean machine and is the
 //! authority.
@@ -23,8 +26,11 @@ use crate::tree::{Finding, Tree};
 /// The alias names a committed cargo config may define.
 pub const ALLOWED_ALIASES: &[&str] = &["xtask"];
 
-/// Whether `path` is a cargo configuration file.
+/// Whether `path` is a cargo configuration file. Names are compared
+/// without regard to ASCII case, because the file systems of macOS and
+/// Windows find `.Cargo/Config` when cargo asks for `.cargo/config`.
 fn is_cargo_config(path: &str) -> bool {
+    let path = path.to_ascii_lowercase();
     let in_cargo_dir = |name: &str| {
         path.strip_suffix(name)
             .is_some_and(|dir| dir == ".cargo/" || dir.ends_with("/.cargo/"))
@@ -35,6 +41,13 @@ fn is_cargo_config(path: &str) -> bool {
 /// Runs the check over every cargo config file of the tree.
 pub fn check(tree: &Tree) -> Result<Vec<Finding>, String> {
     let mut findings = Vec::new();
+    for path in tree.hidden(&is_cargo_config)? {
+        findings.push(Finding::file(
+            &path,
+            "git ignores this cargo config, but cargo still reads it; delete it or move it out \
+             of the repository",
+        ));
+    }
     for path in tree.files().iter().filter(|path| is_cargo_config(path)) {
         let table = match tree.read(path)?.parse::<Table>() {
             Ok(table) => table,
@@ -99,6 +112,48 @@ mod tests {
 
     const NONE: [&str; 0] = [];
     const ALIAS: &str = "# Aliases.\n[alias]\nxtask = \"run --package xtask --\"\n";
+
+    #[test]
+    fn names_are_compared_without_regard_to_case() {
+        assert!(is_cargo_config(".cargo/Config"));
+        assert!(is_cargo_config("crates/a/.Cargo/CONFIG.toml"));
+        assert!(!is_cargo_config("crates/a/cargo/config.toml"));
+        let fixture =
+            Fixture::new().file(".cargo/Config", "[build]\nrustflags = [\"-Awarnings\"]\n");
+        assert_eq!(findings(&fixture), [not_allowed(".cargo/Config", "build")]);
+    }
+
+    #[test]
+    fn a_cargo_config_git_ignores_fails() {
+        let fixture = Fixture::new()
+            .file(".cargo/config.toml", ALIAS)
+            .file(".cargo/config", "[build]\nrustflags = [\"-Awarnings\"]\n")
+            .file("crates/a/.cargo/config.toml", ALIAS);
+        fixture.git(&["init", "--quiet"]);
+        std::fs::write(
+            fixture.root().join(".git/info/exclude"),
+            "/.cargo/config\ncrates/\n",
+        )
+        .unwrap();
+        let tree = crate::tree::Tree::from_git(fixture.root(), &|| {
+            crate::tree::fixture::isolated_git(fixture.root())
+        })
+        .unwrap();
+        let found: Vec<String> = check(&tree)
+            .unwrap()
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        let message = "git ignores this cargo config, but cargo still reads it; delete it or \
+                       move it out of the repository";
+        assert_eq!(
+            found,
+            [
+                format!(".cargo/config: {message}"),
+                format!("crates/a/.cargo/config.toml: {message}"),
+            ]
+        );
+    }
 
     #[test]
     fn this_repository_passes() {

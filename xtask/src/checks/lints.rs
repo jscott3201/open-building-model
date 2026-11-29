@@ -150,6 +150,16 @@ fn check_package(
         return Ok(());
     };
     members.push(manifest.clone());
+    if !tree.has(manifest) {
+        // A member git ignores: cargo builds and tests it, no commit holds it.
+        findings.push(Finding::file(
+            manifest,
+            "this package is a member of the workspace but git ignores it, so its code and \
+             settings take part in the gate without being committed; delete it or stop \
+             ignoring it",
+        ));
+        return Ok(());
+    }
     match parse(tree, manifest)? {
         Ok(table) => {
             let inherits = table

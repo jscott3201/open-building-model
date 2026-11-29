@@ -1,4 +1,8 @@
 # Test vectors are exact bytes: no line-ending conversion, no added final
-# newline. Some invalid vectors are deliberately not UTF-8.
-spec/evidence/vectors/valid/*.json -text
-spec/evidence/vectors/invalid/*.json -text
+# newline. Some invalid vectors are deliberately not UTF-8. This covers every
+# file in the folder, the manifest and the number table included.
+spec/evidence/vectors/** -text
+# The gate's `vectors` step runs the committed generator and compares the
+# working-tree copy with it byte for byte, so a checkout must not convert
+# its line endings either.
+spec/evidence/generator/** -text

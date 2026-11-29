@@ -1,0 +1,4 @@
+# Empty on purpose. Clippy reads the first clippy.toml it finds in the
+# crate's folder or any folder above it; this one stops that search here,
+# so a file outside the repository cannot change the lints. The gate's
+# `tool-config` step keeps it free of settings.

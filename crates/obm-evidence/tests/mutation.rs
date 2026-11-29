@@ -91,11 +91,14 @@ fn mutate(rng: &mut Rng, input: &[u8]) -> Vec<u8> {
 #[test]
 fn mutated_vectors_never_panic_and_accepted_input_is_canonical() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../spec/evidence/vectors");
+    // The seeds are the vectors the manifest lists, not whatever the folder
+    // holds, so a file git ignores cannot change them.
+    let text = fs::read_to_string(dir.join("manifest.json")).expect("read the manifest");
+    let manifest: serde_json::Value = serde_json::from_str(&text).expect("the manifest is JSON");
     let mut seeds = Vec::new();
-    for folder in ["valid", "invalid"] {
-        for entry in fs::read_dir(dir.join(folder)).expect("list vectors") {
-            seeds.push(fs::read(entry.expect("entry").path()).expect("read vector"));
-        }
+    for entry in manifest["vectors"].as_array().expect("a vector list") {
+        let file = entry["file"].as_str().expect("file");
+        seeds.push(fs::read(dir.join(file)).expect("read vector"));
     }
     seeds.sort();
     let mut rng = Rng(0x2545_f491_4f6c_dd1d);

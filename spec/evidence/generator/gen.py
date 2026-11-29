@@ -57,7 +57,8 @@ def main(out):
         "vectors": entries,
     }
     text = json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
-    open(os.path.join(out, "manifest.json"), "w", encoding="utf-8").write(text)
+    # Bytes, so that no platform turns the newlines into CRLF.
+    open(os.path.join(out, "manifest.json"), "wb").write(text.encode("utf-8"))
     powers = [[e, es_number(2.0 ** e)] for e in range(-1074, 1024)]
     table = {
         "about": "The canonical text of every positive power of two, 2^-1074 to 2^1023, as [exponent, text]. Written by spec/evidence/generator/gen.py from Python's shortest round-trip digits.",
@@ -67,7 +68,7 @@ def main(out):
     header = json.dumps({"about": table["about"]}, ensure_ascii=False)[:-1]
     text = header + ',\n  "values": [\n' + lines + "\n  ]\n}\n"
     assert json.loads(text) == table
-    open(os.path.join(out, "powers-of-two.json"), "w", encoding="utf-8").write(text)
+    open(os.path.join(out, "powers-of-two.json"), "wb").write(text.encode("utf-8"))
     print(len(valid), "valid,", len(invalid), "invalid,", len(powers), "powers of two")
 
 

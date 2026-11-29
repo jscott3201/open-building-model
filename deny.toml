@@ -1,6 +1,43 @@
-# Licence policy for dependencies: permissive licences only, no copyleft.
-# Run with `cargo deny check licenses`.
+# Dependency policy, checked by the gate's `deny` step (`cargo deny --locked
+# check`). Every setting that cargo-deny would otherwise only warn about is
+# an error here: a warning does not fail the gate, so it would not be seen.
+
+[advisories]
+# A crate with a security advisory fails (the default). These widen the
+# other kinds of advisory from the workspace's direct dependencies to every
+# crate in the graph, and make a yanked version an error.
+unmaintained = "all"
+unsound = "all"
+yanked = "deny"
+unused-ignored-advisory = "deny"
+
+[bans]
+# Two versions of one crate in the graph: dependencies are kept few, so
+# this is a change to look at, not to wave through.
+multiple-versions = "deny"
+# Dev-dependencies count too: they are built and run in the tests.
+multiple-versions-include-dev = true
+# A dependency without a version requirement (`*`).
+wildcards = "deny"
+
+[sources]
+# Only crates.io, the default `allow-registry`; no git dependency at all.
+unknown-registry = "deny"
+unknown-git = "deny"
+required-git-spec = "rev"
+unused-allowed-source = "deny"
+
+# Licence policy: permissive licences only, no copyleft.
 [licenses]
+# cargo-deny leaves the licences of crates reached only through
+# dev-dependencies unchecked unless this is set, because they are not part
+# of what users build. They are still code this repository downloads and
+# runs in its tests and its tools, so they are held to the same list.
+include-dev = true
+# A licence on the list that no dependency uses is an error, so the list
+# stays the smallest that works.
+unused-allowed-license = "deny"
+unused-license-exception = "deny"
 allow = [
     "MIT",
     "Apache-2.0",
@@ -8,4 +45,6 @@ allow = [
     "BSD-3-Clause",
     "ISC",
     "CDLA-Permissive-2.0",
+    # foldhash, through a dev-dependency of xtask.
+    "Zlib",
 ]

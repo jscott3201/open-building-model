@@ -39,6 +39,34 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Before any toolchain install or cargo command: the files that choose
+      # which programs `rustup` and `cargo xtask` start are the pinned ones,
+      # and no other such file exists in the checkout or above it. The gate
+      # checks these too, but a replaced cargo would never run the gate.
+      # xtask/src/workflow tests the digests against the files.
+      - name: Check the files that choose cargo
+        shell: bash
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+          sha256sum --check --strict - <<'DIGESTS' || fail "rust-toolchain.toml or .cargo/config.toml is not the pinned file"
+          9f98bb638d9c5aa0a1210bbace2aa2c36365d5526313101200f4108468458bf2  rust-toolchain.toml
+          6d31720e62a2f466fda8fe5a9b7f2ffbeee0bf5906fb86e793c99f369088029c  .cargo/config.toml
+          DIGESTS
+          found=$(find . -path ./.git -prune -o \( -iname rust-toolchain -o -iname rust-toolchain.toml -o -ipath '*/.cargo/config' -o -ipath '*/.cargo/config.toml' \) -print | LC_ALL=C sort)
+          test "$found" = "$(printf './.cargo/config.toml\n./rust-toolchain.toml')" || fail "unexpected toolchain or cargo config files: $found"
+          dir=$(dirname "$PWD")
+          while true; do
+            for name in rust-toolchain rust-toolchain.toml .cargo/config .cargo/config.toml; do
+              test ! -e "$dir/$name" || fail "$dir/$name would be read by rustup or cargo"
+            done
+            if [ "$dir" = / ]; then break; fi
+            dir=$(dirname "$dir")
+          done
+          for name in config config.toml; do
+            test ! -e "${CARGO_HOME:-$HOME/.cargo}/$name" || fail "a cargo config in CARGO_HOME would be read"
+          done
+          echo "the toolchain file and cargo config are the pinned ones"
       # The toolchain pinned in rust-toolchain.toml, with rustfmt and clippy.
       - name: Install the pinned toolchain
         run: rustup toolchain install
@@ -53,8 +81,23 @@ jobs:
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-nextest@${{ env.NEXTEST_VERSION }},cargo-deny@${{ env.CARGO_DENY_VERSION }}
+          # Only the action's own checked downloads: a name it does not know
+          # fails instead of falling back to building from crates.io.
+          fallback: none
+      # The step passes only when the gate's last line is its own final
+      # line for every step, so a run that stopped early fails. A program
+      # put in place of cargo could print it: the first step of the job
+      # pins the files that could do that. Review alone covers the rest:
+      # this workflow file and its pinned copy, the workspace Cargo.toml
+      # and Cargo.lock (new dependencies, [patch], profiles), xtask's own
+      # source, and the build scripts, procedural macros and ordinary code
+      # of xtask's dependencies.
       - name: Gate
-        run: cargo xtask gate --profile ci
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo xtask gate --profile ci 2>&1 | tee "$RUNNER_TEMP/gate.log"
+          test "$(tail -n 1 "$RUNNER_TEMP/gate.log")" = "gate: all 12 step(s) passed: fmt, clippy, nextest, doctest, deny, check-repo, lints, lint-allows, cargo-config, tool-config, file-size, vectors"
       - name: Upload the test report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -75,6 +118,34 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Before any toolchain install or cargo command: the files that choose
+      # which programs `rustup` and `cargo xtask` start are the pinned ones,
+      # and no other such file exists in the checkout or above it. The gate
+      # checks these too, but a replaced cargo would never run the gate.
+      # xtask/src/workflow tests the digests against the files.
+      - name: Check the files that choose cargo
+        shell: bash
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+          sha256sum --check --strict - <<'DIGESTS' || fail "rust-toolchain.toml or .cargo/config.toml is not the pinned file"
+          9f98bb638d9c5aa0a1210bbace2aa2c36365d5526313101200f4108468458bf2  rust-toolchain.toml
+          6d31720e62a2f466fda8fe5a9b7f2ffbeee0bf5906fb86e793c99f369088029c  .cargo/config.toml
+          DIGESTS
+          found=$(find . -path ./.git -prune -o \( -iname rust-toolchain -o -iname rust-toolchain.toml -o -ipath '*/.cargo/config' -o -ipath '*/.cargo/config.toml' \) -print | LC_ALL=C sort)
+          test "$found" = "$(printf './.cargo/config.toml\n./rust-toolchain.toml')" || fail "unexpected toolchain or cargo config files: $found"
+          dir=$(dirname "$PWD")
+          while true; do
+            for name in rust-toolchain rust-toolchain.toml .cargo/config .cargo/config.toml; do
+              test ! -e "$dir/$name" || fail "$dir/$name would be read by rustup or cargo"
+            done
+            if [ "$dir" = / ]; then break; fi
+            dir=$(dirname "$dir")
+          done
+          for name in config config.toml; do
+            test ! -e "${CARGO_HOME:-$HOME/.cargo}/$name" || fail "a cargo config in CARGO_HOME would be read"
+          done
+          echo "the toolchain file and cargo config are the pinned ones"
       - name: Install the pinned toolchain
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -83,10 +154,19 @@ jobs:
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-nextest@${{ env.NEXTEST_VERSION }}
+          fallback: none
       - name: Tests
-        run: cargo xtask check nextest --profile ci
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo xtask check nextest --profile ci 2>&1 | tee "$RUNNER_TEMP/nextest.log"
+          test "$(tail -n 1 "$RUNNER_TEMP/nextest.log")" = "gate: all 1 step(s) passed: nextest"
       - name: Doctests
-        run: cargo xtask check doctest
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo xtask check doctest 2>&1 | tee "$RUNNER_TEMP/doctest.log"
+          test "$(tail -n 1 "$RUNNER_TEMP/doctest.log")" = "gate: all 1 step(s) passed: doctest"
       - name: Upload the test report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -112,6 +192,34 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Before any toolchain install or cargo command: the files that choose
+      # which programs `rustup` and `cargo xtask` start are the pinned ones,
+      # and no other such file exists in the checkout or above it. The gate
+      # checks these too, but a replaced cargo would never run the gate.
+      # xtask/src/workflow tests the digests against the files.
+      - name: Check the files that choose cargo
+        shell: bash
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+          sha256sum --check --strict - <<'DIGESTS' || fail "rust-toolchain.toml or .cargo/config.toml is not the pinned file"
+          9f98bb638d9c5aa0a1210bbace2aa2c36365d5526313101200f4108468458bf2  rust-toolchain.toml
+          6d31720e62a2f466fda8fe5a9b7f2ffbeee0bf5906fb86e793c99f369088029c  .cargo/config.toml
+          DIGESTS
+          found=$(find . -path ./.git -prune -o \( -iname rust-toolchain -o -iname rust-toolchain.toml -o -ipath '*/.cargo/config' -o -ipath '*/.cargo/config.toml' \) -print | LC_ALL=C sort)
+          test "$found" = "$(printf './.cargo/config.toml\n./rust-toolchain.toml')" || fail "unexpected toolchain or cargo config files: $found"
+          dir=$(dirname "$PWD")
+          while true; do
+            for name in rust-toolchain rust-toolchain.toml .cargo/config .cargo/config.toml; do
+              test ! -e "$dir/$name" || fail "$dir/$name would be read by rustup or cargo"
+            done
+            if [ "$dir" = / ]; then break; fi
+            dir=$(dirname "$dir")
+          done
+          for name in config config.toml; do
+            test ! -e "${CARGO_HOME:-$HOME/.cargo}/$name" || fail "a cargo config in CARGO_HOME would be read"
+          done
+          echo "the toolchain file and cargo config are the pinned ones"
       - name: The MSRV here is the one in Cargo.toml
         run: grep -qx "rust-version = \"$MSRV\"" Cargo.toml
       - name: Install the MSRV toolchain
@@ -127,7 +235,9 @@ jobs:
 
   # The one check to require on `main`. It fails when any job above failed,
   # was cancelled or was skipped. EVERY NEW JOB MUST BE ADDED TO `needs`
-  # BELOW, or its failure will not block a merge.
+  # BELOW, or its failure will not block a merge. A test of xtask
+  # (xtask/src/workflow.rs) pins this job and its step exactly, and refuses
+  # `continue-on-error` anywhere in these files.
   ci-ok:
     name: CI OK
     if: ${{ always() }}
@@ -136,6 +246,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Every job passed
+        shell: bash
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |

@@ -258,3 +258,35 @@ fn a_tree_that_cannot_be_read_fails() {
         "{found:?}"
     );
 }
+
+#[test]
+fn a_member_git_ignores_fails() {
+    // `crates/*` takes in a crate git ignores: cargo builds it, no commit
+    // holds it.
+    let fixture = clean()
+        .package("crates/hidden", "")
+        .file("crates/hidden/src/lib.rs", "//! Hidden.\n");
+    fixture.git(&["init", "--quiet"]);
+    std::fs::write(
+        fixture.root().join(".git/info/exclude"),
+        "/crates/hidden/\n",
+    )
+    .unwrap();
+    let tree = Tree::from_git(fixture.root(), &|| {
+        crate::tree::fixture::isolated_git(fixture.root())
+    })
+    .unwrap();
+    let found: Vec<String> = check(&tree)
+        .unwrap()
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(
+        found,
+        [
+            "crates/hidden/Cargo.toml: this package is a member of the workspace but git ignores \
+          it, so its code and settings take part in the gate without being committed; delete \
+          it or stop ignoring it"
+        ]
+    );
+}

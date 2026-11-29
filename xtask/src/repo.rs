@@ -5,9 +5,14 @@
 //! carries the repository's licence expression, and this tool never depends
 //! on the `obm-profile` crate.
 
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::Path;
 use std::process::Command;
+use std::sync::OnceLock;
+
+use crate::env;
+use crate::text::shown;
 
 /// The licence line every crate manifest must contain.
 const LICENCE_LINE: &str = "license = \"MIT OR Apache-2.0\"";
@@ -136,19 +141,80 @@ fn depends_on_obm_profile(manifest: &str) -> bool {
     })
 }
 
-/// Returns a `git` command that runs in `root`.
+/// The file that stands for "no configuration".
+pub const NO_CONFIG: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
+
+/// Returns a `git` command that runs in `root`, as every check of the gate
+/// runs git.
 ///
-/// It marks `root` as a safe directory for this one command, so that the
-/// check also works in a checkout owned by another user, as in some CI
-/// containers.
+/// - Every `GIT_*` variable is removed: `GIT_DIR`, `GIT_WORK_TREE`,
+///   `GIT_INDEX_FILE` and their like could point git at another repository
+///   or index, as they do inside a git hook.
+/// - The system and global configuration are not read
+///   (`GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_GLOBAL`). The checks only read the
+///   repository, which needs neither. What is carried over is the user's
+///   global ignore file, so that files a contributor ignores everywhere are
+///   ignored here too, as they are by `git status`: the global
+///   `core.excludesFile` when it is set, and otherwise git's own default,
+///   `$XDG_CONFIG_HOME/git/ignore` or `~/.config/git/ignore`, which git
+///   reads when that setting is unset. Ignoring hides only untracked files,
+///   and the checks that an untracked file could fool also look at ignored
+///   files ([`crate::tree::Tree::hidden`]). The repository's own
+///   configuration is still read: it is part of the checkout.
+/// - Replacement objects are ignored (`--no-replace-objects`), so that
+///   `git replace` cannot show other content than what was committed, and
+///   the file system monitor and the untracked cache are off, so that git
+///   looks at the files themselves.
+/// - `root` is marked as a safe directory for this one command, so that the
+///   checks also work in a checkout owned by another user, as in some CI
+///   containers.
 pub fn git_at(root: &Path) -> Command {
+    git_with(root, &env::parent(), global_excludes())
+}
+
+/// [`git_at`] with the given parent environment and global ignore file:
+/// `excludes` is passed as `core.excludesFile`, and with `None` git uses its
+/// default file. [`NO_CONFIG`] there means no global ignore file at all.
+pub fn git_with(root: &Path, parent: &[(OsString, OsString)], excludes: Option<&OsStr>) -> Command {
     let real_root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let mut git = Command::new("git");
-    git.arg("-c")
-        .arg(format!("safe.directory={}", real_root.display()))
-        .arg("-C")
-        .arg(root);
+    env::set(&mut git, parent, env::strips_for_git);
+    git.env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", NO_CONFIG)
+        .arg("--no-replace-objects")
+        .args([
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.untrackedCache=false",
+        ])
+        .arg("-c")
+        .arg(format!("safe.directory={}", real_root.display()));
+    if let Some(file) = excludes {
+        let mut setting = OsString::from("core.excludesFile=");
+        setting.push(file);
+        git.arg("-c").arg(setting);
+    }
+    git.arg("-C").arg(root);
     git
+}
+
+/// The `core.excludesFile` of the global git configuration, read once.
+fn global_excludes() -> Option<&'static OsStr> {
+    static EXCLUDES: OnceLock<Option<OsString>> = OnceLock::new();
+    EXCLUDES
+        .get_or_init(|| {
+            let mut git = Command::new("git");
+            env::set(&mut git, &env::parent(), env::strips_for_git);
+            let output = git
+                .args(["config", "--global", "--path", "--get", "core.excludesFile"])
+                .output()
+                .ok()?;
+            let text = String::from_utf8(output.stdout).ok()?;
+            let path = text.trim_end_matches(['\n', '\r']);
+            (output.status.success() && !path.is_empty()).then(|| OsString::from(path))
+        })
+        .as_deref()
 }
 
 /// Lists the files the given `git` command tracks, including files that are
@@ -161,7 +227,7 @@ fn tracked_files(mut git: Command) -> Result<Vec<String>, String> {
     if !output.status.success() {
         return Err(format!(
             "git ls-files failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
+            shown(String::from_utf8_lossy(&output.stderr).trim())
         ));
     }
     Ok(output
@@ -220,7 +286,11 @@ pub fn check_repo(root: &Path) -> Result<(), String> {
         Err(format!(
             "check-repo found {} problem(s):\n  {}",
             found.len(),
-            found.join("\n  ")
+            found
+                .iter()
+                .map(|line| shown(line))
+                .collect::<Vec<_>>()
+                .join("\n  ")
         ))
     }
 }
