@@ -2,9 +2,9 @@
 powers-of-two number table.
 
 This is the second implementation of the canonical encoding: it shares no
-code with the Rust crate. The vectors themselves are in cases_base.py and
-cases_later.py, which add them to the lists in registry.py. To regenerate
-and compare, from the repository root:
+code with the Rust crate. The vectors themselves are in cases_base.py,
+cases_later.py and cases_limits.py, which add them to the lists in
+registry.py. To regenerate and compare, from the repository root:
 
     python3 -B spec/evidence/generator/gen.py spec/evidence/vectors
     git diff --exit-code spec/evidence/vectors
@@ -23,6 +23,7 @@ from canon import digest, es_number  # noqa: E402
 from registry import RULES, invalid, valid  # noqa: E402
 import cases_base  # noqa: E402,F401
 import cases_later  # noqa: E402,F401
+import cases_limits  # noqa: E402,F401
 
 
 # ---------------------------------------------------------------- write
@@ -51,7 +52,7 @@ def main(out):
         entry["description"] = description
         entries.append(entry)
     manifest = {
-        "about": "Test vectors for the evidence record, written by spec/evidence/generator/gen.py. Each valid vector is its own canonical form. Each invalid vector must be rejected; `rule` is the rule a reader reports when it checks in the order section 12 gives, and `also_breaks` lists any other rule the vector breaks. Rule 1 (too_large) has no file: test it with any input over 1048576 bytes.",
+        "about": "Test vectors for the evidence record, written by spec/evidence/generator/gen.py. Each valid vector is its own canonical form. Each invalid vector must be rejected; `rule` is the rule a reader reports when it checks in the order section 12 gives, and `also_breaks` lists any other rule the vector breaks.",
         "format": "obm-evidence/1.0",
         "reader_minor": 0,
         "vectors": entries,

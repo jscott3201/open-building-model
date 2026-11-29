@@ -61,7 +61,7 @@ pub enum Rule {
     Identifier,
     /// 25: a reading's members do not match its status or reason.
     ReadingShape,
-    /// 26: two times are out of order.
+    /// 26: two times of one sampling window are out of order.
     TimeOrder,
     /// 27: a Modbus source breaks the layout rules.
     ModbusLayout,

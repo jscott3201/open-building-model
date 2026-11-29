@@ -90,9 +90,9 @@ fn every_invalid_vector_breaks_the_rule_the_manifest_names() {
 }
 
 #[test]
-fn every_rule_but_the_size_limit_has_a_vector() {
+fn every_rule_has_a_vector() {
     let vectors = manifest();
-    for rule in Rule::ALL.iter().copied().skip(1) {
+    for rule in Rule::ALL.iter().copied() {
         assert!(
             vectors
                 .iter()

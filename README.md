@@ -97,7 +97,7 @@ fn main() -> Result<(), Error> {
 
 ### Implementing a format in another language
 
-You do not need the Rust crate. The [evidence record specification](spec/evidence/README.md) is self-contained, and [`spec/evidence/vectors/manifest.json`](spec/evidence/vectors/manifest.json) lists every vector with its digest, or with the rule an invalid one breaks. An implementation conforms when it reads each valid vector, writes back the same bytes and computes the digest the manifest gives, and rejects each invalid one. One rule has no vector file: an input over 1048576 bytes must be rejected. [Section 17 of the specification](spec/evidence/README.md#17-test-vectors) has the details. The vectors are written by a Python generator in [`spec/evidence/generator/`](spec/evidence/generator) that needs only the standard library.
+You do not need the Rust crate. The [evidence record specification](spec/evidence/README.md) is self-contained, and [`spec/evidence/vectors/manifest.json`](spec/evidence/vectors/manifest.json) lists every vector with its digest, or with the rule an invalid one breaks. An implementation conforms when it reads each valid vector, writes back the same bytes and computes the digest the manifest gives, and rejects each invalid one. A record may be at most 245760 bytes, and the vectors include one of exactly that size and one a byte longer. [Section 17 of the specification](spec/evidence/README.md#17-test-vectors) has the details. The vectors are written by a Python generator in [`spec/evidence/generator/`](spec/evidence/generator) that needs only the standard library.
 
 ## Progress
 
