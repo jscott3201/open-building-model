@@ -178,6 +178,18 @@
       "description": "Several withheld readings, in properties and in the BACnet device block, of text and of numbers; the statistics are not affected."
     },
     {
+      "file": "valid/modbus-scaled-limits.json",
+      "valid": true,
+      "digest": "obm:evidence1:0e5415343d66ac61c274e925a5b88434fcbbb6fe12d520a5d41b4ca3a123ce49",
+      "description": "A Modbus register with scale 0.1, declared limits of 0 to 300 V and raw statistics of 2290 to 2310: the limits are the map's numbers in its units and the statistics are raw, so they agree only once the statistics are scaled (229 to 231 V)."
+    },
+    {
+      "file": "valid/withheld-later-minor.json",
+      "valid": true,
+      "digest": "obm:evidence1:2b4d8f73bc43502f1cb56fde2362aada13576459a033314664ad4a8cb47b87f9",
+      "description": "A 1.999 record whose withheld reading carries a member this reader does not know: it is preserved, since only the members this version defines are forbidden."
+    },
+    {
       "file": "invalid/02-invalid-utf8.json",
       "valid": false,
       "rule": 2,
