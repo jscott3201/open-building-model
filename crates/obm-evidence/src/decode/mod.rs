@@ -1,4 +1,4 @@
-//! From canonical JSON values to the typed record, checking rules 13 to 29.
+//! From canonical JSON values to the typed record, checking rules 13 to 30.
 
 mod reading;
 mod source;
@@ -23,16 +23,19 @@ pub(crate) struct Ctx {
     /// Whether the point's statistics must, may or must not have a
     /// histogram (section 9).
     pub histogram: Histogram,
-    /// True for a Modbus point whose value cannot be decoded because the
-    /// map declares no word or byte order it needs (section 9).
+    /// True for a Modbus point of more than one register whose map
+    /// declares no word order, so the value cannot be decoded and there are
+    /// no statistics (section 9). Always false for a data type of a later
+    /// minor version, which this version does not check.
     pub modbus_undecodable: bool,
 }
 
 /// Whether statistics carry a histogram (section 9).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Histogram {
-    /// A discrete point: required when there are numeric samples and at
-    /// most 256 states, and every numeric sample is a whole state number.
+    /// A discrete point: required when there is a numeric sample and
+    /// `distinct` is at most 256. A sample that is not a state number
+    /// counts as non-numeric, so `min` and `max` must be state numbers.
     Required,
     /// Optional, and checked when present.
     Allowed,
@@ -230,8 +233,9 @@ pub(crate) fn text(value: Value, path: &str, ctx: Ctx, bound: usize) -> Result<T
         Value::String(text) => Ok(Text::String(text)),
         Value::Object(members) => {
             // Members (charset, hex), then unknown members (17), then the
-            // bound (22), measured as half the hex length, then the
-            // raw-form rules (23).
+            // bound (22), measured as half the hex length rounded up, then
+            // the raw-form rules (23): the hex, `charset` against the
+            // source kind, and whether the string form could carry it.
             let mut raw = Obj::from_members(members, path);
             let charset = raw
                 .take("charset")
@@ -441,7 +445,7 @@ pub(crate) fn record(members: Vec<(String, Value)>, reader_minor: u16) -> Result
     let (source, kind) = source::source(root.req("source")?, ctx)?;
     ctx.kind = kind;
     ctx.histogram = source::histogram(&source);
-    ctx.modbus_undecodable = source::order_missing(&source);
+    ctx.modbus_undecodable = source::word_order_missing(&source);
     let first_seen = timestamp(root.req("first_seen")?, "first_seen")?;
     let last_seen = timestamp(root.req("last_seen")?, "last_seen")?;
     let properties = root
@@ -466,7 +470,7 @@ pub(crate) fn record(members: Vec<(String, Value)>, reader_minor: u16) -> Result
             return Err(Error::new(
                 Rule::Stats,
                 "stats",
-                "the map declares no order the value needs, so there are no statistics",
+                "a value of more than one register whose map declares no word order has no statistics",
             ));
         }
     }

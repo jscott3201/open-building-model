@@ -1,6 +1,6 @@
 //! Value statistics (specification section 9).
 
-use super::{Ctx, Histogram, MAX_COUNT, Obj, int, int_as, join, real, timestamp, wrong_type};
+use super::{Ctx, Histogram, Kind, MAX_COUNT, Obj, int, int_as, join, real, timestamp, wrong_type};
 use crate::error::{Error, Rule};
 use crate::json::Value;
 use crate::model::{Flagged, HistogramEntry, Stats};
@@ -79,7 +79,7 @@ pub(crate) fn stats(value: Value, ctx: Ctx) -> Result<Stats, Error> {
         flagged,
         extra: o.finish(ctx.lenient)?,
     };
-    check(&stats, ctx.histogram)?;
+    check(&stats, ctx)?;
     Ok(stats)
 }
 
@@ -119,7 +119,8 @@ fn present_when(present: bool, condition: bool, key: &str, when: &str) -> Result
 const MAX_STATE: f64 = 4_294_967_295.0;
 
 /// Rules 26, 28 and 29 inside `stats`, in that order.
-fn check(s: &Stats, histogram: Histogram) -> Result<(), Error> {
+fn check(s: &Stats, ctx: Ctx) -> Result<(), Error> {
+    let histogram = ctx.histogram;
     // Rule 26: the window and the sample times.
     if s.window_start > s.window_end {
         return Err(rule(
@@ -128,13 +129,31 @@ fn check(s: &Stats, histogram: Histogram) -> Result<(), Error> {
             "the window ends before it starts",
         ));
     }
-    if let (Some(first), Some(last)) = (&s.first, &s.last)
-        && (first < &s.window_start || first > last || last > &s.window_end)
+    // Each pair on its own, so that one time present is still checked.
+    if s.first
+        .as_ref()
+        .is_some_and(|first| first < &s.window_start)
     {
         return Err(rule(
             Rule::TimeOrder,
             "first",
-            "first and last must lie in order inside the window",
+            "the first sample is before the window starts",
+        ));
+    }
+    if let (Some(first), Some(last)) = (&s.first, &s.last)
+        && first > last
+    {
+        return Err(rule(
+            Rule::TimeOrder,
+            "last",
+            "the last sample is before the first",
+        ));
+    }
+    if s.last.as_ref().is_some_and(|last| last > &s.window_end) {
+        return Err(rule(
+            Rule::TimeOrder,
+            "last",
+            "the last sample is after the window ends",
         ));
     }
     // Rule 28.
@@ -209,6 +228,13 @@ fn check(s: &Stats, histogram: Histogram) -> Result<(), Error> {
         return Err(rule(Rule::Stats, "mean", "outside min to max"));
     }
     if let Some(flagged) = &s.flagged {
+        if ctx.kind == Kind::Modbus {
+            return Err(rule(
+                Rule::Stats,
+                "flagged",
+                "status flags are BACnet's; a Modbus point has none",
+            ));
+        }
         let counts = [
             flagged.in_alarm,
             flagged.fault,
@@ -282,13 +308,18 @@ pub(crate) fn check_against_record(
     first_seen: &Timestamp,
     last_seen: &Timestamp,
 ) -> Result<(), Error> {
-    if let (Some(first), Some(last)) = (&s.first, &s.last)
-        && (first < first_seen || last > last_seen)
-    {
+    if s.first.as_ref().is_some_and(|first| first < first_seen) {
         return Err(rule(
             Rule::TimeOrder,
             "first",
-            "samples must lie between first_seen and last_seen",
+            "the first sample is before first_seen",
+        ));
+    }
+    if s.last.as_ref().is_some_and(|last| last > last_seen) {
+        return Err(rule(
+            Rule::TimeOrder,
+            "last",
+            "the last sample is after last_seen",
         ));
     }
     Ok(())

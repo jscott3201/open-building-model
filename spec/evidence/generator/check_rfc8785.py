@@ -5,17 +5,25 @@ generator or the Rust crate: it parses each valid vector, writes it again
 under the rules of RFC 8785 (the JSON Canonicalization Scheme) and the
 I-JSON limits it relies on, and requires the bytes to come out unchanged.
 It also checks the canonical text of every power of two in
-powers-of-two.json. From the repository root:
+powers-of-two.json.
+
+Numbers are independent too. The generator takes shortest digits from
+Python's `repr`; this check never formats a float. It finds the digits by
+exact rational arithmetic from the value's bits: the interval of decimals
+that read back as the value under round to nearest, ties to even, and for
+each length from 1 the decimals of that length just below and just above
+the value. From the repository root:
 
     python3 -B spec/evidence/generator/check_rfc8785.py spec/evidence/vectors
 
 It exits non-zero on any difference.
 """
 
-import decimal
 import json
 import os
+import struct
 import sys
+from fractions import Fraction
 
 
 class NotIJson(Exception):
@@ -65,6 +73,69 @@ def jcs_string(text):
     return "".join(out)
 
 
+def float_bits(value):
+    """The bits of a binary64 value, as an integer."""
+    return struct.unpack(">Q", struct.pack(">d", value))[0]
+
+
+def exact(bits):
+    """The exact value of the non-negative binary64 with these bits. The
+    bits of infinity give 2^1024, the next step above the largest finite
+    value."""
+    fraction, biased = bits & ((1 << 52) - 1), bits >> 52
+    if biased == 0:
+        return Fraction(fraction, 1 << 1074)
+    return ((1 << 52) | fraction) * Fraction(2) ** (biased - 1075)
+
+
+def reads_back_interval(bits):
+    """Decimals that read back as the positive finite value with these bits,
+    under round to nearest, ties to even, are those from `low` to `high`,
+    the ends included when its significand is even."""
+    here = exact(bits)
+    low = (exact(bits - 1) + here) / 2
+    high = (here + exact(bits + 1)) / 2
+    return low, high, bits % 2 == 0
+
+
+def first_digit_exponent(x):
+    """The e with 10^e <= x < 10^(e + 1), for a positive rational x."""
+    e = len(str(x.numerator)) - len(str(x.denominator))
+    while Fraction(10) ** e > x:
+        e -= 1
+    while Fraction(10) ** (e + 1) <= x:
+        e += 1
+    return e
+
+
+def shortest_digits(value):
+    """The digits s and the exponent n of section 10.3 step 3 for a positive
+    finite value, found by exact rational arithmetic: for each length k
+    from 1, the k-digit decimals just below and just above the value are
+    tried, and the first length at which one reads back wins, the closer
+    one if both do, the even one on a tie. No floating-point formatting or
+    parsing is used."""
+    bits = float_bits(value)
+    x = exact(bits)
+    low, high, closed = reads_back_interval(bits)
+
+    def reads_back(c):
+        return low < c < high or (closed and (c == low or c == high))
+
+    e = first_digit_exponent(x)
+    for k in range(1, 18):
+        unit = Fraction(10) ** (e - k + 1)
+        floor = (x / unit).numerator // (x / unit).denominator
+        candidates = [s for s in (floor, floor + 1) if s > 0 and reads_back(s * unit)]
+        if not candidates:
+            continue
+        best = min(candidates, key=lambda s: (abs(s * unit - x), s % 2))
+        digits = str(best)
+        n = e + 1 + (len(digits) - k)
+        return digits.rstrip("0"), n
+    raise AssertionError("no decimal of 17 digits reads back")
+
+
 def jcs_number(value):
     """ECMAScript Number.prototype.toString, from the shortest digits."""
     value = float(value)
@@ -72,10 +143,8 @@ def jcs_number(value):
         raise NotIJson("non-finite number")
     if value == 0:
         return "0"
-    sign, digits, exponent = decimal.Decimal(repr(abs(value))).normalize().as_tuple()
-    digits = "".join(str(digit) for digit in digits)
+    digits, n = shortest_digits(abs(value))
     k = len(digits)
-    n = k + exponent
     prefix = "-" if value < 0 else ""
     if k <= n <= 21:
         return prefix + digits + "0" * (n - k)

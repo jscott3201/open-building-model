@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from canon import canonical, digest, es_number  # noqa: E402
 from records import (  # noqa: E402
     ANALOG, BINARY, COIL, DELETE, LATER, MINIMAL, MODBUS, MULTISTATE, PRESENCE, BS,
-    fail, nof, off, with_changes,
+    fail, nof, off, stats_of, with_changes,
 )
 
 RULES = [
@@ -121,7 +121,7 @@ undeclared_with_stats = with_changes(with_changes(with_changes(MODBUS, ["source"
                                      ["point_id"], "01JD3X4Q8V2N6M5R7T9W0Y1Z2H")
 undeclared = with_changes(undeclared_with_stats, ["stats"], DELETE)
 ok("modbus-undeclared-order", undeclared,
-   "A two-register Modbus value whose map declares no word or byte order: both are absent, not guessed, and so are the statistics, since decoding the value would need an order.")
+   "A two-register Modbus value whose map declares no word or byte order: both are absent, not guessed, and so are the statistics, since decoding a value of two registers needs a word order.")
 
 ok("all-non-numeric", with_changes(MINIMAL, ["stats"], {
     "window_start": "2026-11-02T09:15:00.000Z", "window_end": "2026-11-02T09:15:00.000Z",
@@ -474,6 +474,115 @@ ok("noncharacter-raw", with_changes(MINIMAL, ["properties"], {"object_name": off
    "Text holding a Unicode noncharacter, carried in raw form.")
 bad("undeclared-order-with-stats", "stats", undeclared_with_stats,
     "Statistics for a two-register value whose map declares no word or byte order.")
+no_word_order = with_changes(with_changes(MODBUS, ["source", "word_order"], DELETE),
+                             ["point_id"], "01JD3X4Q8V2N6M5R7T9W0Y1Z2P")
+bad("undeclared-word-order-with-stats", "stats", no_word_order,
+    "Statistics for a two-register value whose map declares a byte order but no word order.")
+bad("undeclared-word-order-empty-stats", "stats",
+    with_changes(no_word_order, ["stats"], {
+        "window_start": "2026-11-02T09:10:00.000Z", "window_end": "2026-11-02T09:20:00.000Z",
+        "count": 0, "failed": 3, "non_numeric": 0}),
+    "Statistics with no samples for a two-register value whose map declares no word order: still not allowed.")
+
+# A missing byte order: a register is decoded high byte first.
+reg16 = copy.deepcopy(MODBUS)
+reg16["point_id"] = "01JD3X4Q8V2N6M5R7T9W0Y1Z2K"
+reg16["source"].update({"address": 3210, "count": 1, "data_type": "uint16"})
+reg16["source"]["map"]["point"] = "voltage.l1"
+for key in ("word_order", "byte_order", "scale"):
+    del reg16["source"][key]
+reg16["properties"] = {"object_name": off("Voltage L1-N"), "units_text": off("V")}
+reg16["stats"] = stats_of([2301, 2302, 2302, 2299, 2300, 2301],
+                          "2026-11-02T09:10:00.000Z", "2026-11-02T09:20:00.000Z",
+                          "2026-11-02T09:10:00.000Z", "2026-11-02T09:19:00.000Z")
+ok("modbus-uint16-no-byte-order", reg16,
+   "A one-register Modbus value whose map declares no byte order, with statistics: the register is decoded high byte first, and byte_order stays absent.")
+word_only = with_changes(with_changes(MODBUS, ["source", "byte_order"], DELETE),
+                         ["point_id"], "01JD3X4Q8V2N6M5R7T9W0Y1Z2N")
+ok("modbus-word-order-only", word_only,
+   "A two-register Modbus value whose map declares a word order and no byte order, with statistics.")
+# Data types of a later minor version: the rules that depend on the data
+# type are not checked for them.
+later_type = copy.deepcopy(reg16)
+later_type["format"] = LATER
+later_type["point_id"] = "01JD3X4Q8V2N6M5R7T9W0Y1Z2M"
+later_type["source"].update({"address": 3300, "count": 4, "data_type": "string", "encoding": "ascii"})
+later_type["source"]["map"]["point"] = "device.serial"
+later_type["properties"] = {"object_name": off("Serial number")}
+later_type["stats"] = {
+    "window_start": "2026-11-02T09:10:00.000Z", "window_end": "2026-11-02T09:20:00.000Z",
+    "count": 6, "failed": 0, "non_numeric": 6, "changes": 0,
+    "first": "2026-11-02T09:10:00.000Z", "last": "2026-11-02T09:19:00.000Z"}
+ok("modbus-later-minor-data-type", later_type,
+   "A 1.999 record of four Modbus registers with a data type and a member this reader does not know, no word order, and statistics: the rule that a value of several registers needs a word order is not checked for an unknown data type.")
+later_bit = copy.deepcopy(reg16)
+later_bit["format"] = LATER
+later_bit["point_id"] = "01JD3X4Q8V2N6M5R7T9W0Y1Z2Q"
+later_bit["source"].update({"address": 3301, "data_type": "bit", "bit": 3})
+later_bit["source"]["map"]["point"] = "alarm.overvoltage"
+later_bit["properties"] = {"object_name": off("Overvoltage alarm")}
+later_bit["stats"] = stats_of([0, 0, 1, 1, 0, 0],
+                              "2026-11-02T09:10:00.000Z", "2026-11-02T09:20:00.000Z",
+                              "2026-11-02T09:10:00.000Z", "2026-11-02T09:19:00.000Z")
+later_bit["stats"]["histogram"] = [{"state": 0, "count": 4}, {"state": 1, "count": 2}]
+ok("modbus-later-minor-histogram", later_bit,
+   "A 1.999 record of a Modbus register of an unknown data type, a single bit, with a two-state histogram: a histogram is forbidden only for registers of the data types this version defines.")
+later_coils = copy.deepcopy(COIL)
+later_coils["format"] = LATER
+later_coils["point_id"] = "01JD3X4Q8V2N6M5R7T9W0Y1Z2R"
+later_coils["source"].update({"count": 8, "data_type": "packed_bits"})
+later_coils["last_seen"] = "2026-11-02T09:10:00.000Z"
+later_coils["stats"] = stats_of([5, 5, 133, 133],
+                                "2026-11-02T09:00:00.000Z", "2026-11-02T09:10:00.000Z",
+                                "2026-11-02T09:00:00.000Z", "2026-11-02T09:09:00.000Z")
+ok("modbus-later-minor-coils", later_coils,
+   "A 1.999 record of eight coils of an unknown data type with statistics and no histogram: a histogram is required only for coils of the data types this version defines.")
+bad("flagged-on-modbus", "stats",
+    with_changes(MODBUS, ["stats", "flagged"], {"in_alarm": 0, "fault": 0, "overridden": 0, "out_of_service": 0}),
+    "Status flag counts, which are BACnet's, on a Modbus point.")
+
+# Objects that are empty but are not properties or a device block: each
+# lacks a required member.
+bad("empty-reading", "missing_field", with_changes(MINIMAL, ["properties"], {"object_name": {}}),
+    "An empty reading: its status is missing.")
+bad("empty-source", "missing_field", with_changes(MINIMAL, ["source"], {}), "An empty source: its kind is missing.")
+bad("empty-stats", "missing_field", with_changes(MINIMAL, ["stats"], {}),
+    "Empty statistics: window_start is missing.")
+bad("empty-raw-form", "missing_field", with_changes(COIL, ["properties", "object_name"], off({})),
+    "An empty raw-form text in a Modbus record, where it needs no charset: its hex is missing.")
+
+# Bad hex in a raw form is a raw-form rule, checked after unknown members
+# and the bound.
+bad("raw-bad-hex-unknown-member", "unknown_field",
+    with_changes(MINIMAL, ["properties"], {"object_name": off({"charset": 0, "hex": "ZZ", "zz": 1})}),
+    "A raw form with bad hex and an unknown member: unknown members are checked first.", also=["raw_text"])
+bad("raw-bad-hex-over-bound", "text_too_long",
+    with_changes(MINIMAL, ["properties"], {"object_name": off({"charset": 1, "hex": "Z" * 2050})}),
+    "A raw form with bad hex over the bound of a name: the bound is checked first.", also=["raw_text"])
+
+# Several problems at one key: its name comes before its order.
+bad("key-name-and-order", "key_name", sub(canonical(future), b'"object_type":0', b'"object_type":0,"A":1'),
+    "A key that breaks the key pattern and is out of order, in a 1.999 record: the key's name is checked first.",
+    also=["key_order"])
+
+# A raw form's bound is measured in bytes of its hex text, even when that
+# text is not hex at all.
+bad("raw-bad-hex-two-byte-characters", "text_too_long",
+    with_changes(MINIMAL, ["properties"], {"object_name": off({"charset": 1, "hex": "é" * 1025})}),
+    "A raw form whose hex is 1025 two-byte characters: 2050 bytes, so it is over the bound before it is bad hex.",
+    also=["raw_text"])
+
+# Each pair of sample times is checked on its own, before the presence
+# rules of rule 28.
+no_last = with_changes(with_changes(ANALOG, ["stats", "first"], "2026-11-02T09:59:00.000Z"), ["stats", "last"], DELETE)
+bad("first-before-window-without-last", "time_order", no_last,
+    "A first sample before the window starts, and no last: the pair is checked though last is missing.", also=["stats"])
+bad("no-samples-first-before-window", "time_order",
+    with_changes(PRESENCE, ["stats", "first"], "2026-11-02T09:14:00.000Z"),
+    "No samples, and a first sample time before the window starts.", also=["stats"])
+no_first = with_changes(with_changes(ANALOG, ["stats", "last"], "2026-11-02T10:31:00.000Z"), ["stats", "first"], DELETE)
+bad("last-after-window-without-first", "time_order", no_first,
+    "A last sample after the window ends, and no first.", also=["stats"])
 bad("priority-array-on-modbus", "reading_shape",
     with_changes(COIL, ["properties", "priority_array"], off(16)), "A priority array on a Modbus point.")
 

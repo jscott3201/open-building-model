@@ -21,7 +21,10 @@ pub type Extra = Vec<(String, Value)>;
 /// and can only be written back unchanged (specification section 2).
 ///
 /// Two records are equal when their content is equal: whether one was read
-/// from bytes does not matter. `Debug` does not show the kept bytes.
+/// from bytes does not matter, so a record of a later minor version and one
+/// built from the same parts compare equal although only the first can be
+/// written. [`Record::is_relay_only`] tells them apart. `Debug` does not
+/// show the kept bytes.
 #[derive(Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Record {
@@ -90,6 +93,21 @@ impl Record {
             extra: Extra::new(),
             received: Received::default(),
         }
+    }
+
+    /// True when this record was read from bytes of a minor version later
+    /// than this crate implements, so that it can only be relayed
+    /// unchanged: [`Record::to_canonical`] writes it only as the bytes it
+    /// was read from, and refuses it once it is changed (specification
+    /// section 2).
+    ///
+    /// It follows where the record came from, not what its `format` says
+    /// now, and a clone keeps it. A record that was built, not read, is
+    /// never relay-only, even when it equals one that is; if it claims a
+    /// later minor version, `to_canonical` refuses it outright, since a
+    /// writer does not claim a version it does not implement.
+    pub fn is_relay_only(&self) -> bool {
+        self.received.0.is_some()
     }
 }
 
@@ -300,9 +318,16 @@ pub struct ModbusSource {
     pub count: u8,
     /// How the map declares the registers are decoded.
     pub data_type: DataType,
-    /// The order of registers in a value; present when `count` > 1.
+    /// The order of the registers in a value, as the map declares it;
+    /// `None` when the map declares none, and never with a `count` of 1.
+    /// A value of more than one register with none has no statistics,
+    /// unless its data type is one of a later minor version, which this
+    /// version does not check.
     pub word_order: Option<Order>,
-    /// The order of bytes in a register; present for registers.
+    /// The order of the two bytes in each register, as the map declares
+    /// it; `None` when the map declares none, never for a coil or discrete
+    /// input. `None` is never filled in, but a register is then decoded
+    /// high byte first, the Modbus protocol's own order.
     pub byte_order: Option<Order>,
     /// The map's declared multiplier.
     pub scale: Option<f64>,
@@ -474,7 +499,8 @@ pub struct Failure {
     pub class: Option<u16>,
     /// The protocol's error, exception, reject or abort code.
     pub code: Option<u16>,
-    /// The length offered, with reason `too_long`.
+    /// With reason `too_long`: the length of the form the writer would
+    /// have written, in bytes, or the number of items of a list.
     pub length: Option<u64>,
 }
 
@@ -586,9 +612,15 @@ pub struct Stats {
     pub mean: Option<f64>,
     /// Number of distinct numeric values.
     pub distinct: Option<u64>,
-    /// Samples per state, for a discrete point.
+    /// Samples per state (section 9). Required for a discrete point (a
+    /// BACnet binary, multistate or other state object, or a Modbus coil
+    /// or discrete input of type `bool`) when there is a numeric sample
+    /// and `distinct` is at most 256, and absent otherwise. Never for an
+    /// analog BACnet object or a Modbus register of a data type this
+    /// version defines. Optional for every other point, including a
+    /// Modbus point of a later minor version's data type.
     pub histogram: Option<Vec<HistogramEntry>>,
-    /// Samples per BACnet status flag.
+    /// Samples per BACnet status flag; never in a Modbus record.
     pub flagged: Option<Flagged>,
     /// Preserved fields of a later minor version.
     pub extra: Extra,

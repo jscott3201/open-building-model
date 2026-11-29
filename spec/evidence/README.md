@@ -28,7 +28,7 @@ Every record has a `format` field: the text `obm-evidence/`, then a major versio
   - an error (rules 17 and 18) when the record's minor version is less than or equal to the reader's own minor: such a record claims a version the reader knows fully, so the unknown name is a mistake, for example a misspelling;
   - **preserved** when the record's minor version is greater than the reader's own (a value of an open set added in a later minor version always matches `[a-z][a-z0-9_]{0,31}`; one that does not is an error whatever the version): the reader keeps the field or value exactly, writes it back unchanged when it stores or forwards the record, and gives it no meaning. It does not delete it, because a record that passes through an older reader must reach a newer one complete and with the same digest (section 11).
 - A preserved field still obeys every rule of the canonical encoding and its limits (rules 1 to 12).
-- **Relaying a later minor.** A reader that does not implement a record's minor version stores or forwards the record's bytes unchanged and must not edit the record: it cannot know whether an edit leaves the fields it preserved true. The `obm-evidence` crate refuses to write such a record unless it is, byte for byte, what it read.
+- **Relaying a later minor.** A reader that does not implement a record's minor version stores or forwards the record's bytes unchanged and must not edit the record: it cannot know whether an edit leaves the fields it preserved true. The `obm-evidence` crate refuses to write such a record unless it is, byte for byte, what it read, and `Record::is_relay_only` says whether a record is one.
 - **Writers.** A writer writes the minor version it implements and never claims a later one.
 
 The open sets are: source `kind`, reading `basis`, failure `reason` and Modbus `data_type`. Every other set is closed.
@@ -70,7 +70,7 @@ The canonical form has no whitespace. Laid out for reading only, a small BACnet 
 | `first_seen` | Timestamp | yes | When the registry first saw this point: the time its point id was minted. It does not change from scan to scan. | — |
 | `last_seen` | Timestamp | yes | The latest time the source answered for this object among the observations in this record. Must not be before `first_seen` (rule 26). | — |
 | `properties` | Properties | no | Descriptive properties as offered. Section 8. Absent: no properties were read; never empty (rule 30). | Unknown member: rule 17. |
-| `stats` | Statistics | no | Value statistics over one sampling window. Section 9. Absent: no values were sampled. | Unknown member: rule 17. |
+| `stats` | Statistics | no | Value statistics over one sampling window. Section 9. Absent: the writer ran no sampling window for this point, or the value cannot be decoded (a Modbus value of more than one register whose map declares no word order, section 9). A window in which no read returned a value is present, with `count` 0. | Unknown member: rule 17. |
 
 ## 6. Value types
 
@@ -112,7 +112,7 @@ Every reading has `status`, which is required. The other members depend on it:
 | --- | --- | --- |
 | `offered` | `value` (required): the value, of the property's type | The source offered this value. An empty string or empty list is an offered value. |
 | `not_offered` | `basis` (required) | The source shows that it has no such property. |
-| `failed` | `reason` (required); `code`, `class`, `length` as below | The writer asked and got no usable value. It says nothing about whether the property exists. |
+| `failed` | `reason` (required); `class`, `code`, `length` as below | The writer asked and got no usable value. It says nothing about whether the property exists. |
 
 When the key is absent altogether, the writer did not ask. That is no evidence either way.
 
@@ -141,7 +141,7 @@ A basis must fit the source kind (rule 25): `unknown_property` and `property_lis
 | `unexpected_type` | The answer decoded but had a data type other than this format expects for the property, such as a REAL for `units`. | — |
 | `other` | Any other failure. | — |
 
-`code` is a u16, `class` a u16, `length` a count. `class` is present only with `error`, and `length` only with `too_long` (rule 25). The error `property` / `unknown-property` is never a failure: a writer must record it as `not_offered` with basis `unknown_property`, and in a BACnet record a failed reading with `class` 2 and `code` 32 breaks rule 25 whatever its `reason`, including a reason of a later minor version. For an extension kind the numbers have no BACnet meaning and the rule does not apply. A reason of a later minor version may otherwise carry any of `class`, `code` and `length`.
+`class` is a u16, `code` a u16, `length` a count. `class` is present only with `error`, and `length` only with `too_long` (rule 25). The error `property` / `unknown-property` is never a failure: a writer must record it as `not_offered` with basis `unknown_property`, and in a BACnet record a failed reading with `class` 2 and `code` 32 breaks rule 25 whatever its `reason`, including a reason of a later minor version. For an extension kind the numbers have no BACnet meaning and the rule does not apply. A reason of a later minor version may otherwise carry any of `class`, `code` and `length`.
 
 A reader that meets an unknown `basis` or `reason` in a newer minor version (section 2) treats the reading as not offered or failed respectively, for an unknown reason.
 
@@ -205,7 +205,7 @@ A Modbus point is a register, or a run of registers, that a register map declare
 | `map` | object | yes | Which register map declared the point: see below. |
 | `device` | object of readings | no | What the device said about itself through Read Device Identification. Never empty (rule 30). |
 
-An absent `word_order` or `byte_order` is a fact about the map, not a default: a writer never fills one in, and a reader never assumes one. Layout rules (rule 27), which check only what is present: `coil` and `discrete_input` have `data_type` `bool` and `count` 1, and never `word_order` or `byte_order`. Registers are never `bool`; 16-bit types have `count` 1, 32-bit types `count` 2, 64-bit types `count` 4. `word_order` appears only when `count` is greater than 1. For a `data_type` of a later minor version, only the `word_order` and `byte_order` rules are checked.
+An absent `word_order` or `byte_order` is a fact about the map, not a default: a writer never fills one in, and the record never says more than the map. Decoding is another matter. The Modbus protocol itself sends the two bytes of a register high byte first, so a register whose map declares no byte order is decoded in that order. The protocol fixes no order of registers within a value, so a value of more than one register whose map declares no word order cannot be decoded, and has no statistics (section 9). Layout rules (rule 27), which check only what is present: `coil` and `discrete_input` have `data_type` `bool` and `count` 1, and never `word_order` or `byte_order`. Registers are never `bool`; 16-bit types have `count` 1, 32-bit types `count` 2, 64-bit types `count` 4. `word_order` appears only when `count` is greater than 1. For a `data_type` of a later minor version, only the `word_order` and `byte_order` rules are checked.
 
 `map` members:
 
@@ -245,7 +245,7 @@ Each property is optional and is a reading (section 6.4). The table gives the ty
 | `max_present_value` | real | | `Max_Pres_Value`; the map's declared maximum. | Same. |
 | `cov_increment` | real | | `COV_Increment`. | The resolution the installer thought mattered, which hints at the quantity. |
 | `relinquish_default` | real | | `Relinquish_Default`, as a number: a binary value is 0 (inactive) or 1 (active), a multistate value is its state number. | Sets a command or setpoint apart from a sensor. |
-| `priority_array` | u32 | | BACnet `Priority_Array`, as observed, by one procedure: read array index 0, which is the number of entries; if that read fails, read the whole array and count its entries; record the reading as failed only if both fail, with the second failure. Not offered when the object shows it has none. The value is 16 for a conforming device, so the reading mainly records whether there is a priority array. The entries are not carried. Never in a Modbus record (rule 25). | Outputs and commandable values have one; inputs do not. |
+| `priority_array` | u32 | | BACnet `Priority_Array`, as observed, by one procedure: read array index 0, which is the number of entries; if that read fails, read the whole array and count its entries; record the reading as failed only if both fail, with the second failure. Not offered when the object shows it has none. An `unknown-property` answer to either read is such a showing, never a failure (section 6.4): the reading is `not_offered` with basis `unknown_property`, and after that answer to the first read the writer makes no second read. The value is 16 for a conforming device, so the reading mainly records whether there is a priority array. The entries are not carried. Never in a Modbus record (rule 25). | Outputs and commandable values have one; inputs do not. |
 | `out_of_service` | boolean | | `Out_Of_Service`, as read when the properties were read. | A point out of service may carry a forced value, which weakens its statistics. |
 | `reliability` | BACnet enumerated (u32) | | `Reliability`, as read when the properties were read. | Same, for a point the device reports as faulty. |
 
@@ -278,7 +278,7 @@ Two samples are **equal** when both are numeric and equal as numbers (0 equals �
 | `mean` | real | when numeric samples ≥ 1 | The writer's computed arithmetic mean of the numeric samples, which the writer clamps into `min` to `max`. If the computation gives a value that is not finite (for example when large samples overflow while being added), the writer writes `max` for +∞ and `min` for −∞ or NaN. |
 | `distinct` | count | when numeric samples ≥ 1 | Number of distinct numeric values. |
 | `histogram` | list of entries, at most 256 | see below | How many samples had each state. |
-| `flagged` | object | no | BACnet: how many samples had each status flag set. |
+| `flagged` | object | no | BACnet: how many samples had each status flag set. Never in a Modbus record (rule 28). |
 
 "Numeric samples" is `count` − `non_numeric`. Fields marked "when" are present exactly when the condition holds. Then (rule 28):
 
@@ -290,15 +290,17 @@ Two samples are **equal** when both are numeric and equal as numbers (0 equals �
 
 Whether there is a histogram depends on the point:
 
-- **Required** for a **discrete point**: a BACnet object of type 3, 4 or 5 (binary input, output, value), 13, 14 or 19 (multistate input, output, value), 21 (life safety point), 22 (life safety zone), 28 (load control), 30 (access door) or 55 (binary lighting output), or a Modbus coil or discrete input. On a discrete point a numeric sample that is not a whole number from 0 to 4294967295 (such as a binary value read as the REAL 0.5, or a multistate value of −1) counts as non-numeric, so `min` and `max` are always state numbers (rule 28). `histogram` is present exactly when there is at least one numeric sample and `distinct` is at most 256.
-- **Never** for BACnet object types 0, 1 and 2 (analog input, output, value) or for a Modbus register.
-- **Optional** for every other BACnet object type, for an extension kind and for a kind of a later minor version: a writer may write one when there is a numeric sample and every numeric sample is a whole number from 0 to 4294967295, and it is checked like any other.
+- **Required** for a **discrete point**: a BACnet object of type 3, 4 or 5 (binary input, output, value), 13, 14 or 19 (multistate input, output, value), 21 (life safety point), 22 (life safety zone), 28 (load control), 30 (access door) or 55 (binary lighting output), or a Modbus coil or discrete input of a data type this version defines (that is, `bool`). On a discrete point a numeric sample that is not a whole number from 0 to 4294967295 (such as a binary value read as the REAL 0.5, or a multistate value of −1) counts as non-numeric, so `min` and `max` are always state numbers (rule 28). `histogram` is present exactly when there is at least one numeric sample and `distinct` is at most 256.
+- **Never** for BACnet object types 0, 1 and 2 (analog input, output, value) or for a Modbus register of a data type this version defines.
+- **Optional** for every other BACnet object type, for a Modbus coil, discrete input or register of a `data_type` of a later minor version, for an extension kind and for a kind of a later minor version: a writer may write one when there is a numeric sample and every numeric sample is a whole number from 0 to 4294967295, and it is checked like any other.
 
 A histogram entry is `{"count":N,"state":S}`, and both members are required: `state` a u32, `count` a count. Entries are in strictly ascending order of `state`; each `count` is at least 1; their counts add up to the number of numeric samples; there are `distinct` entries; and the first and last `state` equal `min` and `max` (rule 29).
 
-`flagged` has four members, all required, each a count no greater than `count`: `in_alarm`, `fault`, `overridden`, `out_of_service`, counting samples whose `Status_Flags` had that flag set. The `Status_Flags` of a sample is the one read in the same request as its present value. `flagged` is present only when the writer read `Status_Flags` with every sample.
+A state number is recorded as observed, whether or not the point defines that state: state 0 on a multistate point, or a value of 2 or more on a binary point, is a state number like any other, counted in `min`, `max`, `distinct` and the histogram. The record reports what the device said. Such a state has no text in `state_text`, `inactive_text` or `active_text`, and a writer does not make one up.
 
-For a Modbus register, decoding a value needs a byte order, and a value of more than one register also needs a word order. When the map does not declare an order the value needs, there are no statistics: `stats` is absent (rule 28), because decoding with any order would be a guess.
+`flagged` has four members, all required, each a count no greater than `count`: `in_alarm`, `fault`, `overridden`, `out_of_service`, counting samples whose `Status_Flags` had that flag set. The `Status_Flags` of a sample is the one read in the same request as its present value. `flagged` is present only when the writer read `Status_Flags` with every sample. Status flags are BACnet's, so a Modbus record never has `flagged` (rule 28), as it never has `priority_array` (rule 25); a record of an extension kind or of a kind of a later minor version may.
+
+For a Modbus register, decoding a value of more than one register needs a word order. When `count` is greater than 1 and the map declares no `word_order`, there are no statistics: `stats` is absent (rule 28), because decoding with either order would be a guess. This holds for a window with no samples too, so that whether a point may have statistics depends only on what its map declares, not on how its reads went. A missing `byte_order` does not stop statistics: the register is decoded high byte first, the protocol's own order (section 7.2). The rule applies only to the data types this version defines; for a `data_type` of a later minor version it is not checked, as for the layout rules.
 
 The times of samples are observations, so `first_seen` ≤ `window_start` is not required, but `first_seen` ≤ `first` ≤ `last` ≤ `last_seen` is, and so is `window_start` ≤ `first` and `last` ≤ `window_end` (rule 26).
 
@@ -343,7 +345,7 @@ Tables in this document list fields in the order that reads best. The canonical 
 
 ### 10.5 Relation to RFC 8785
 
-Every valid record is also canonical under RFC 8785 (the JSON Canonicalization Scheme), so a team can check its writer with any RFC 8785 library: parse the record and canonicalise it, and the bytes must not change. This holds because keys are ASCII, so sorting by bytes and sorting by UTF-16 code units agree; the escapes here are the ones RFC 8785 uses for the characters a record may hold (the others are forbidden characters); the noncharacters that I-JSON excludes are forbidden characters here; and the number layout is the same. The converse does not hold: RFC 8785 accepts whitespace-free JSON that breaks the other rules here. [`generator/check_rfc8785.py`](generator/check_rfc8785.py) is an independent RFC 8785 serializer, standard library only, that checks every valid vector and every power of two this way.
+Every valid record is also canonical under RFC 8785 (the JSON Canonicalization Scheme), so a team can check its writer with any RFC 8785 library: parse the record and canonicalise it, and the bytes must not change. This holds because keys are ASCII, so sorting by bytes and sorting by UTF-16 code units agree; the escapes here are the ones RFC 8785 uses for the characters a record may hold (the others are forbidden characters); the noncharacters that I-JSON excludes are forbidden characters here; and the number layout is the same. The converse does not hold: RFC 8785 accepts whitespace-free JSON that breaks the other rules here. [`generator/check_rfc8785.py`](generator/check_rfc8785.py) is an independent RFC 8785 serializer, standard library only, that checks every valid vector and every power of two this way. It shares no code with the generator or the crate, and finds the digits of each number by exact rational arithmetic from the value's bits rather than from any library's float formatting.
 
 ## 11. Digest
 
@@ -354,14 +356,14 @@ The digest of a record is the text `obm:evidence1:` followed by the SHA-256 of i
 Conformance is accept or reject: a reader conforms when it accepts every record that breaks none of these rules and rejects every record that breaks one. When it rejects, it reports a rule by number and name. That report is informative, not part of conformance, since a record can break more than one rule. So that implementations usually agree, checks are made in this order, and the first rule broken is reported:
 
 1. The length (rule 1), then the UTF-8 (rule 2).
-2. The JSON, read from the first byte to the last, reporting the first problem met (rules 3 to 12). At one position the JSON grammar comes first: `\x` is not a JSON escape, so it breaks rule 3, while `\/` is a JSON escape that is not canonical, so it breaks rule 7. The string limit of rule 11 is met here, before any field's own bound.
+2. The JSON, read from the first byte to the last, reporting the first problem met (rules 3 to 12). At one position the JSON grammar comes first: `\x` is not a JSON escape, so it breaks rule 3, while `\/` is a JSON escape that is not canonical, so it breaks rule 7. The string limit of rule 11 is met here, before any field's own bound. At one key the checks run in this order: the key's own string (rules 3, 7, 10 and 11, as for any string), its name (12), whether it repeats an earlier key of the same object (5), its order against the key before it (6), and then the limit of 64 members (11), all before its value is read.
 3. `format` (rules 13 and 14).
 4. The fields, object by object from the top. The members of an object are visited in the order of this document's table for that object (not in sorted key order): the record in section 5; a BACnet source and its `device` block in 7.1; a Modbus source, its `map` and its `device` block in 7.2; `properties` in 8; `stats` in 9, and `flagged` in the order `in_alarm`, `fault`, `overridden`, `out_of_service`; a histogram entry as `count`, `state`; a reading as `status`, `value`, `basis`, `reason`, `class`, `code`, `length`; a raw form as `charset`, `hex`. Within an object:
-   1. an object with no members at all breaks rule 30 as soon as it is reached;
-   2. each member in turn: its presence (15), its JSON type (16), then its value (18 to 24), reading a nested object completely when it is reached;
+   1. `properties` or a `device` block with no members breaks rule 30 as soon as it is reached. Any other empty object this document defines (a reading, `source`, `stats`, `map`, `flagged`, a histogram entry or a raw form) lacks a required member, and breaks rule 15 at that member in the next step;
+   2. each member in turn: its presence (15), its JSON type (16), then its value (18 to 24), reading a nested object completely when it is reached. A raw form's `hex` is checked here only for presence and type: what it holds is checked in step 4;
    3. members this version does not define (17);
-   4. the rules between the object's members and the source kind: 25 for a reading or for `properties`; 27 for a Modbus source; for a raw form, its bound (22, the bound compared with half the length of `hex`) and then the raw-form rules (23); for `stats`, 26, then 28, then 29.
-5. The rules between objects: rule 26 for `first_seen` and `last_seen`, then for the sample times against them; then rule 28 for statistics of a Modbus point whose map declares no order the value needs.
+   4. the rules between the object's members and the source kind: 25 for a reading or for `properties`; 27 for a Modbus source; for a raw form, its bound (22, the bound compared with half the length of `hex` in bytes of UTF-8, rounded up, whatever characters `hex` holds) and then the raw-form rules (23): the hex itself, then `charset` against the source kind, then whether the string form could carry the text; for `stats`, 26, then 28, then 29, where each pair of times of rule 26 is checked on its own, so a sample time is checked against the window even when the other sample time is missing.
+5. The rules between objects: rule 26 for `first_seen` and `last_seen`, then for the sample times against them; then rule 28 for statistics of a Modbus value of more than one register whose map declares no word order, which is not checked for a `data_type` of a later minor version.
 
 So a misspelled required field breaks rule 15, not 17; an offered reading with no `value` and an unknown member breaks 17, not 25; and these cases are settled, each with a vector:
 
@@ -369,10 +371,16 @@ So a misspelled required field breaks rule 15, not 17; an offered reading with n
 | --- | --- | --- |
 | A reading with no `status` | 15 | |
 | A raw form with no `hex` | 15 | |
+| An empty reading, `source` or `stats`, or an empty raw form in a Modbus record | 15 | |
+| A key that breaks the key pattern and is out of order, in a 1.999 record | 12 | 6 |
 | A `point_id` that is a number | 16 | 19 |
 | A text over the 8192-byte string limit | 11 | 22 |
 | Raw-form bytes over their bound that would also decode | 22 | 23 |
 | A BACnet raw form with no `charset`, over its bound | 22 | 23 |
+| A raw form with bad hex, over its bound | 22 | 23 |
+| A raw form whose `hex` is 1025 two-byte characters | 22 | 23 |
+| A first sample before the window starts, with no `last` | 26 | 28 |
+| `{"charset":0,"hex":"ZZ","zz":1}` in a 1.0 record | 17 | 23 |
 | A histogram when no sample is numeric | 29 | |
 | A histogram entry with a `count` of 0 | 29 | |
 | A bad `point_id` and a bad `first_seen` | 19 | 20 |
@@ -394,7 +402,7 @@ So a misspelled required field breaks rule 15, not 17; an offered reading with n
 12. `key_name`: a key does not match `[a-z][a-z0-9_]{0,63}`.
 13. `format`: `format` is missing, not a string, or not in the form of section 2.
 14. `unsupported_version`: the major version is not one the reader implements.
-15. `missing_field`: a field this document requires is missing: one marked required in a table, `status` of a reading, `hex` of a raw form, a member of `flagged`, or `count` or `state` of a histogram entry. A field required only under a condition is covered by the rule for that condition instead: rule 25 for members of a reading, 28 for statistics, 29 for the histogram. A missing `format` is rule 13.
+15. `missing_field`: a field this document requires is missing: one marked required in a table, `status` of a reading, `hex` of a raw form, a member of `flagged`, or `count` or `state` of a histogram entry. A field required only under a condition is covered by the rule for that condition instead: 23 for a raw form's `charset`, 25 for members of a reading, 28 for statistics, 29 for the histogram. A missing `format` is rule 13.
 16. `wrong_type`: a field holds the wrong JSON type, such as a string where a number is required, or a Text that is neither a string nor a raw-form object.
 17. `unknown_field`: a field this version does not define, in a record whose minor version is not greater than the reader's own.
 18. `unknown_value`: a value not in a closed set; or a value not in an open set, in a record whose minor version is not greater than the reader's own. This includes an unknown source `kind`.
@@ -402,20 +410,20 @@ So a misspelled required field breaks rule 15, not 17; an offered reading with n
 20. `timestamp`: a timestamp is not in the form of section 6.2, or names a date or time that does not exist.
 21. `out_of_range`: an integer field holds a number that is not whole, or is outside the field's range.
 22. `text_too_long`: a text is over its bound.
-23. `raw_text`: a raw-form text has bad hex; is used where the string form could carry the text; or has a `charset` where it must not, or lacks one where it must (section 6.3).
-24. `identifier`: a hex or identifier field has the wrong characters or length.
+23. `raw_text`: a raw-form text has bad hex (its `hex` is not an even number of characters from `0-9a-f`); is used where the string form could carry the text; or has a `charset` where it must not, or lacks one where it must (section 6.3).
+24. `identifier`: a hex or identifier field of a source (`mac`, `endpoint`, and the `sha256`, `id` and `point` of a `map`) has the wrong characters or length. A raw form's `hex` is rule 23, not this rule.
 25. `reading_shape`: a reading's members do not match its `status` or `reason`, or its `basis` or `reason` does not fit the source kind, as section 6.4 sets out, including a failure recorded for `unknown-property` in a BACnet record; or a reading appears for a source kind it does not fit (`priority_array` in a Modbus record).
 26. `time_order`: a pair of times is out of the order section 5 or section 9 requires.
 27. `modbus_layout`: a Modbus source breaks the layout rules of section 7.2.
-28. `stats`: a statistic is out of its stated range, breaks one of the relations of section 9 (including `min` or `max` that is not a state number on a discrete point), or is present or missing against its condition, including statistics for a Modbus point whose map declares no order the value needs.
-29. `histogram`: a histogram is present or missing against section 9, or breaks its rules there.
+28. `stats`: a statistic is out of its stated range, breaks one of the relations of section 9 (including `min` or `max` that is not a state number on a discrete point), or is present or missing against its condition, including statistics for a Modbus value of more than one register whose map declares no word order (not checked for a `data_type` of a later minor version), and `flagged` in a Modbus record.
+29. `histogram`: a histogram is present or missing against section 9, or breaks its rules there. For a Modbus point, whether a histogram is required or forbidden is not checked for a `data_type` of a later minor version; one that is present is still checked.
 30. `empty_object`: `properties` or a `device` block has no members. Absent is the only way to say there is nothing.
 
 ## 13. Security notes
 
 Records are built from what devices say, and a device can say anything. Treat every record as hostile input.
 
-- **Bounded everything.** Every string, list, object and the record as a whole has a limit (sections 6.3 and 10.1). A reader checks the record length before parsing, and checks the other limits while parsing, before it allocates for a value.
+- **Bounded everything.** Every string, list, object and the record as a whole has a limit (sections 6.3 and 10.1). A reader checks the record length (rule 1) before parsing, and checks the other limits while parsing, before it allocates for a value. Rule 1 bounds one record, not how many a reader is sent: parsing time grows with the total, and number text is the costly part, since a reader reads each number correctly rounded and checks that its text is canonical. So a reader that accepts records from the network also limits the total bytes or records it will parse from one sender in a period of time. In one measurement, the `obm-evidence` crate, built for release, took about 0.7 s of CPU time per megabyte to read and write back a record made almost entirely of 17-digit numbers, so a record at the 1 MB limit costs on the order of a second; other parsers and machines will differ.
 - **Text is never interpreted.** A name is not markup, a query, a template, a path, a command or a format string. A reader stores and displays it as data: escaped for whatever it is shown in, compared as bytes, never evaluated. Text that looks like markup or a shell command is valid and is kept as it was offered; the vectors include such text.
 - **Control characters.** The forbidden characters have no use in names and descriptions and can drive terminals and logs, so they never appear in the string form. Text that holds them is carried in raw form, as hex, where it cannot act. A display layer must still neutralise characters that are allowed but can mislead, such as bidirectional overrides (U+202A to U+202E, U+2066 to U+2069).
 - **No silent change.** A writer never truncates, normalises (no Unicode normalisation, no case folding, no trimming) or repairs text. A reader never does so before storing or forwarding. Comparison for matching is the mapper's business and happens on its own copy.
@@ -443,15 +451,16 @@ These are not part of format 1.0. Each is listed with what it needs, so reviewer
 - **Unknown fields gated by minor version.** Preserving fields from a newer minor version keeps relays lossless; rejecting unknown fields in a record that claims a version the reader knows catches mistakes such as misspelled names.
 - **Version as `obm-evidence/MAJOR.MINOR` in the record.** Each record stands alone in storage and in queues, so each carries its version.
 - **No site or organisation in the record.** They come from the sender, so a record cannot claim to belong to someone else's site.
-- **Digest tagged `obm:evidence1:`.** The same style planned for the site model's content hash: the tag names what was hashed and the format's major version.
+- **Digest tagged `obm:evidence1:`.** The tag names what was hashed and the format's major version, so a digest cannot be mistaken for the digest of another format or another major version. Later formats of this project, such as the site model snapshot, are meant to tag their digests the same way.
 - **Statistics over one window, as counts.** Two writers that see the same samples write the same counts, `min` and `max`. `mean` is kept because a mapper finds it useful, but it is the writer's own result, checked only against `min` and `max`.
 - **Modbus statistics over the raw decoded value.** That is what the source offered, and it is exact; applying `scale` and `offset` is arithmetic a reader can do with values already in the record.
 - **Observations, not derivations.** The record says whether an object offered a `Priority_Array` and how many entries it reported, not whether the object is "commandable"; it leaves word and byte order absent when the map declares none instead of filling in a default; and `properties` or a `device` block that would be empty is left out. Each fact has one encoding.
+- **`flagged` is BACnet only.** Status flags are a BACnet property; a Modbus point has none, so a Modbus record that counts them is wrong, in the same way as one with a `priority_array`. Records of extension kinds and later kinds keep `flagged`, whose meaning is defined here.
 - **Raw-form `charset` follows the source kind.** BACnet text always has a character set, so a BACnet raw form names it; Modbus text has none, so a Modbus raw form never does. One fact, one encoding.
 - **Bounds are measured in the form written.** The string form is chosen whenever it can carry the text, and the bound then applies to what is in the record, so a reader checks a bound without decoding anything.
-- **Discrete points and their histograms.** The object types whose present value is a state (binary, multistate, life safety, load control, access door, binary lighting output) need a histogram; analog objects never have one; every other type may. Because the list of required types cannot grow in a minor version, types not on it are optional rather than forbidden.
-- **On a discrete point, a value that is not a state number is non-numeric.** A binary value read as 0.5 or a multistate value of −1 is still recorded, as an observation of something that is not a state, and the histogram stays checkable.
-- **Modbus statistics need a declared order.** A value of a register map that declares no byte or word order has no statistics, rather than statistics decoded under a guessed order.
+- **Discrete points and their histograms.** The object types whose present value is a state (binary, multistate, life safety, load control, access door, binary lighting output) need a histogram; analog objects never have one; every other type may. Because the list of required types cannot grow in a minor version, types not on it are optional rather than forbidden. For Modbus, the rules cover only the data types this version defines, because a reader of this version cannot know what a later data type means: whether its values are states, numbers or neither. So coils and discrete inputs of type `bool` need a histogram, and the state-number rule applies to their `min` and `max`; registers of the defined types never have a histogram; and a coil, discrete input or register of a later minor version's data type, such as a single bit within a register, may have a histogram and need not, and the state-number rule does not apply to it.
+- **On a discrete point, a value that is not a state number is non-numeric.** A binary value read as 0.5 or a multistate value of −1 is still recorded, as an observation of something that is not a state, and the histogram stays checkable. A discrete point is one of the BACnet object types listed in section 9, or a Modbus coil or discrete input of type `bool`; on any other point a value that is not a state number is an ordinary numeric sample.
+- **Modbus statistics need a declared word order, not a declared byte order.** The Modbus protocol fixes the order of the two bytes in a register, high byte first, so a register whose map declares no byte order is decoded in that order; most register maps declare none, and requiring one would leave them without statistics. The protocol fixes no order of registers within a value, so a value of more than one register whose map declares no word order has no statistics, rather than statistics decoded under a guessed order. Either way the record leaves an undeclared order absent. The rule covers only the data types this version defines, because a reader of this version cannot know how a later data type is decoded: a text type over several registers, for example, may need no word order. So a record of a later minor version with a new data type and statistics still reads. This is open question 22.
 - **A BBMD-forwarded answer names the originating device.** For an answer from the local network, the address in the Forwarded-NPDU identifies the device whichever BBMD forwarded it; a routed answer keeps its network-layer source.
 - **A later minor version is relayed, not edited.** An older reader cannot know what its preserved fields mean, so it may only pass the bytes on.
 
@@ -459,27 +468,28 @@ These are not part of format 1.0. Each is listed with what it needs, so reviewer
 
 Each has a recommendation, marked.
 
-1. Point id text: (a) the canonical ULID, 26 upper-case characters *(recommended: it is the ULID standard and needs no rule of its own)*; (b) a prefix and lower case, such as `pt_01jd…`, like the site id form; (c) both accepted.
+1. Point id text: (a) the canonical ULID, 26 upper-case characters *(recommended: it is the ULID standard and needs no rule of its own)*; (b) a type prefix and lower case, such as `pt_01jd…`, so that the kind of an id shows in its text; (c) both accepted.
 2. Unknown fields: (a) an error at the reader's own minor or lower, preserved above it *(recommended)*; (b) always preserved; (c) always an error, every addition a new major version.
 3. Extension kinds `x-…`: (a) allowed, opaque, preserved *(recommended: lets a new source be tried before it is specified)*; (b) not allowed, every new source waits for a minor version.
 4. Text with forbidden characters: (a) raw form as hex *(recommended)*; (b) reject the reading as `undecodable`; (c) allow the characters, escaped with `\u`.
-5. Text bounds (1024 for names, 4096 for descriptions and locations, 256 for other text, 256 state texts): (a) as written *(recommended: well above what devices use, small enough to bound memory)*; (b) one bound of 4096 for all text.
+5. The sizes of text bounds (1024 for names, 4096 for descriptions and locations, 256 for other text, 256 state texts): (a) as written *(recommended: well above what devices use, small enough to bound memory)*; (b) one bound of 4096 for all text.
 6. BACnet REAL values: (a) widened exactly to binary64, so `21.3` is written `21.299999237060547` *(recommended: exact, one number type)*; (b) the shortest decimal that reads back as the same binary32, which needs the field's original width in the record.
 7. Modbus statistics: (a) over the raw decoded value *(recommended: what the source offered, and exact)*; (b) over the value after the map's `scale` and `offset`.
 8. Non-canonical input: (a) rejected *(recommended)*; (b) a second, lenient reading mode that accepts any JSON and writes it back in canonical form.
-9. A digest per device page or per scan, as a scan summary needs: (a) defined by the message contract that carries the records, over the records' digests *(recommended: keeps this record format independent of how it travels)*; (b) defined here.
+9. A digest over a group of records, such as all the records of one device or of one scan, for a transport that sends or confirms records in groups: (a) defined by that transport, over the records' digests *(recommended: keeps this record format independent of how it travels)*; (b) defined here.
 10. Histogram: (a) counts of samples per state *(recommended: exact, independent of sampling gaps)*; (b) share of time per state, which needs the sample times.
-11. Canonical encoding: (a) canonical JSON with sorted keys and shortest round-trip number text, as written *(recommended: readable, and fields from later minor versions have a defined place)*; (b) a field-ordered form with no floating-point text, such as the one planned for the site model's content hash, with real values carried as their binary64 bit patterns in hex. (b) gives one style across the contracts at the cost of readable vectors and of a defined place for unknown fields.
+11. Canonical encoding: (a) canonical JSON with sorted keys and shortest round-trip number text, as written *(recommended: readable, and fields from later minor versions have a defined place)*; (b) a form with the fields in a fixed schema order and no floating-point text, with real values carried as their binary64 bit patterns in hex, as a later format of this project that hashes a whole site model may use. (b) would give one style across those formats at the cost of readable vectors and of a defined place for unknown fields.
 12. `mean`: (a) the writer's computed mean, clamped into `min` to `max`, not reproducible *(recommended: useful, and honest about what it is)*; (b) dropped; (c) defined as the binary64 value nearest the exact mean, which every writer can compute but which needs exact arithmetic; (d) an exact sum carried instead, from which a reader computes the mean.
-13. When `histogram` is present: (a) exactly for discrete points with a numeric sample and at most 256 states *(recommended: a validator can check it)*; (b) at the writer's choice for any point whose samples are whole numbers.
-14. Word and byte order a map does not declare: (a) absent, never a default *(recommended: absent is what the map says)*; (b) the Modbus default (high byte first) filled in for byte order.
+13. When `histogram` is present: (a) required for discrete points with a numeric sample and at most 256 distinct values, forbidden for BACnet object types 0, 1 and 2 and for Modbus registers of the data types this version defines, and optional for every other point *(recommended: a validator can check it)*; (b) at the writer's choice for any point whose samples are whole numbers.
+14. Word and byte order a map does not declare, in the record: (a) absent, never a default *(recommended: absent is what the map says; how a register is decoded without a declared byte order is question 22)*; (b) the Modbus default (high byte first) filled in for byte order.
 15. How a validator reports a rejection: (a) accept or reject is the contract, the rule number is informative, with an order of checks so implementations usually agree *(recommended)*; (b) the rule number is part of conformance, which needs a complete order of checks for every field.
 16. The priority array: (a) the number of entries the object reported, as a reading, by the procedure of section 8 *(recommended: an observation with one encoding)*; (b) a boolean "has a priority array"; (c) the entries themselves, which are present values and not evidence for mapping.
-17. The discrete object types that require a histogram: (a) 3, 4, 5, 13, 14, 19, 21, 22, 28, 30 and 55, optional for every other non-analog type *(recommended)*; (b) only binary and multistate (3, 4, 5, 13, 14, 19); (c) a different list a reviewer names.
+17. The discrete object types that require a histogram: (a) 3, 4, 5, 13, 14, 19, 21, 22, 28, 30 and 55, optional for every other type except 0, 1 and 2, including types whose values are not states, such as 23, 24, 46 and 54 *(recommended)*; (b) only binary and multistate (3, 4, 5, 13, 14, 19); (c) a different list a reviewer names.
 18. Raw-form `charset`: (a) required for BACnet, absent for Modbus *(recommended)*; (b) always optional.
 19. A BBMD-forwarded answer from the local network: (a) `mac` is the originating device's address from the Forwarded-NPDU *(recommended)*; (b) the BBMD's address, with the original in a separate field.
-20. Text bounds: (a) measured in the form written *(recommended: checkable without decoding)*; (b) measured in the bytes offered, whatever the form.
+20. How text bounds are measured: (a) in the form written *(recommended: checkable without decoding)*; (b) in the bytes offered, whatever the form.
 21. A value on a discrete point that is not a state number: (a) counted as non-numeric *(recommended)*; (b) the histogram dropped for that window; (c) the record rejected.
+22. Statistics for a Modbus register whose map declares no byte order: (a) allowed, the register decoded high byte first as the Modbus protocol sends it; only a value of more than one register with no declared word order has no statistics *(recommended: most register maps declare no byte order, and the protocol fixes it)*; (b) no statistics unless every order the value needs is declared, a byte order for every register and a word order for a value of more than one register, which leaves most register maps without statistics. Whichever is chosen, the rule is not checked for a `data_type` of a later minor version, so that an older reader still reads such a record.
 
 ## 17. Test vectors
 

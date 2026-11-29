@@ -148,6 +148,45 @@ fn a_later_minor_record_is_relayed_not_edited() {
     assert_eq!(claimed.to_canonical().expect_err("claims 1.5").rule(), None);
 }
 
+/// `is_relay_only` tells a record read from a later minor version from an
+/// equal one built from its parts, which cannot be written.
+#[test]
+fn relay_only_follows_where_a_record_came_from() {
+    let bytes =
+        fs::read(vectors_dir().join("valid/unknown-fields-later-minor.json")).expect("read");
+    let parsed = parse(&bytes).expect("valid");
+    assert!(parsed.is_relay_only());
+    assert!(parsed.clone().is_relay_only());
+
+    let mut rebuilt = obm_evidence::Record::new(
+        parsed.point_id.clone(),
+        parsed.source.clone(),
+        parsed.first_seen.clone(),
+        parsed.last_seen.clone(),
+    );
+    rebuilt.format = parsed.format;
+    rebuilt.properties = parsed.properties.clone();
+    rebuilt.stats = parsed.stats.clone();
+    rebuilt.extra = parsed.extra.clone();
+    assert_eq!(rebuilt, parsed);
+    assert!(!rebuilt.is_relay_only());
+    assert_eq!(parsed.to_canonical().expect("unchanged"), bytes);
+    assert!(rebuilt.to_canonical().expect_err("built").is_refusal());
+
+    // Relabelled as this reader's own minor version, it is still relayed
+    // only, and refused once changed.
+    let mut relabelled = parsed.clone();
+    relabelled.format.minor = 0;
+    assert!(relabelled.is_relay_only());
+
+    let minimal = fs::read(vectors_dir().join("valid/minimal.json")).expect("read");
+    let own = parse(&minimal).expect("valid");
+    assert!(!own.is_relay_only());
+    let mut claimed = own.clone();
+    claimed.format.minor = 5;
+    assert!(!claimed.is_relay_only());
+}
+
 /// The second implementation (the Python generator) wrote the canonical
 /// text of every power of two; the crate must agree with each one.
 #[test]

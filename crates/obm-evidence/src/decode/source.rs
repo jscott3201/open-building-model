@@ -292,11 +292,15 @@ fn check_layout(source: &ModbusSource) -> Result<(), Error> {
 
 /// Whether statistics carry a histogram (section 9): required for a
 /// discrete point, never for an analog BACnet object or a Modbus register,
-/// optional for every other BACnet object type and for other kinds.
+/// optional for every other BACnet object type and for other kinds. For
+/// Modbus, both rules cover only the data types this version defines: a
+/// coil, discrete input or register of a later minor version's data type
+/// may have a histogram and need not.
 pub(crate) fn histogram(source: &Source) -> Histogram {
     match source {
         Source::Bacnet(b) if DISCRETE_OBJECT_TYPES.contains(&b.object_type) => Histogram::Required,
         Source::Bacnet(b) if ANALOG_OBJECT_TYPES.contains(&b.object_type) => Histogram::Forbidden,
+        Source::Modbus(m) if matches!(m.data_type, DataType::Unrecognized(_)) => Histogram::Allowed,
         Source::Modbus(m) => match m.register_kind {
             RegisterKind::Coil | RegisterKind::DiscreteInput => Histogram::Required,
             _ => Histogram::Forbidden,
@@ -305,17 +309,21 @@ pub(crate) fn histogram(source: &Source) -> Histogram {
     }
 }
 
-/// True for a Modbus register point whose value needs an order the map
-/// does not declare: a byte order for any register, and a word order for a
-/// value of more than one register.
-pub(crate) fn order_missing(source: &Source) -> bool {
+/// True for a Modbus register point that may not have statistics (rule 28,
+/// section 9): a value of more than one register whose map declares no word
+/// order. A missing byte order does not count, since a register is then
+/// decoded high byte first, the protocol's own order. The rule covers only
+/// the data types this version defines: one of a later minor version is
+/// not checked.
+pub(crate) fn word_order_missing(source: &Source) -> bool {
     match source {
         Source::Modbus(m) => {
             let registers = !matches!(
                 m.register_kind,
                 RegisterKind::Coil | RegisterKind::DiscreteInput
             );
-            registers && (m.byte_order.is_none() || (m.count > 1 && m.word_order.is_none()))
+            let known = !matches!(m.data_type, DataType::Unrecognized(_));
+            registers && known && m.count > 1 && m.word_order.is_none()
         }
         _ => false,
     }
@@ -329,3 +337,63 @@ const DISCRETE_OBJECT_TYPES: [u16; 11] = [3, 4, 5, 13, 14, 19, 21, 22, 28, 30, 5
 
 /// BACnet analog input, output and value, which never have a histogram.
 const ANALOG_OBJECT_TYPES: [u16; 3] = [0, 1, 2];
+
+#[cfg(test)]
+mod tests {
+    use super::{histogram, word_order_missing};
+    use crate::decode::Histogram;
+    use crate::model::{DataType, ModbusSource, Order, RegisterKind, RegisterMap, Source};
+
+    fn register(kind: RegisterKind, count: u8, data_type: DataType) -> ModbusSource {
+        ModbusSource::new(
+            "192.0.2.10:502",
+            1,
+            kind,
+            0,
+            count,
+            data_type,
+            RegisterMap::new([0; 32]),
+        )
+    }
+
+    fn later(name: &str) -> DataType {
+        DataType::Unrecognized(name.to_owned())
+    }
+
+    #[test]
+    fn statistics_need_a_word_order_only_for_known_types() {
+        let holding = RegisterKind::HoldingRegister;
+        let mut uint32 = register(holding, 2, DataType::Uint32);
+        assert!(word_order_missing(&Source::Modbus(uint32.clone())));
+        uint32.word_order = Some(Order::HighFirst);
+        assert!(!word_order_missing(&Source::Modbus(uint32)));
+        // No byte order is not a missing order.
+        assert!(!word_order_missing(&Source::Modbus(register(
+            holding,
+            1,
+            DataType::Uint16
+        ))));
+        // A data type of a later minor version over several registers is
+        // not checked.
+        assert!(!word_order_missing(&Source::Modbus(register(
+            holding,
+            4,
+            later("string")
+        ))));
+        let coils = register(RegisterKind::Coil, 8, later("bits"));
+        assert!(!word_order_missing(&Source::Modbus(coils)));
+    }
+
+    #[test]
+    fn modbus_histograms_follow_known_data_types_only() {
+        let holding = RegisterKind::HoldingRegister;
+        let of = |source: ModbusSource| histogram(&Source::Modbus(source));
+        assert!(of(register(holding, 1, DataType::Uint16)) == Histogram::Forbidden);
+        assert!(of(register(RegisterKind::Coil, 1, DataType::Bool)) == Histogram::Required);
+        assert!(
+            of(register(RegisterKind::DiscreteInput, 1, DataType::Bool)) == Histogram::Required
+        );
+        assert!(of(register(holding, 1, later("bit"))) == Histogram::Allowed);
+        assert!(of(register(RegisterKind::Coil, 8, later("bits"))) == Histogram::Allowed);
+    }
+}
