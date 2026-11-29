@@ -156,7 +156,8 @@ fn run(selected: &[&Step], options: &Options) -> ExitCode {
         steps::execute(step, options, &root)
     });
     if failed.is_empty() {
-        eprintln!("gate: all {} step(s) passed", selected.len());
+        let names: Vec<&str> = selected.iter().map(|step| step.name).collect();
+        eprintln!("{}", steps::passed_line(&names));
         return ExitCode::SUCCESS;
     }
     eprintln!("gate: FAILED at {}", failed.join(", "));

@@ -53,8 +53,15 @@ jobs:
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-nextest@${{ env.NEXTEST_VERSION }},cargo-deny@${{ env.CARGO_DENY_VERSION }}
+      # The step passes only when the gate's last line is its own final
+      # line for every step: a run that stopped early, or a program put in
+      # place of the gate, does not print it. xtask/src/workflow.rs pins it.
       - name: Gate
-        run: cargo xtask gate --profile ci
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo xtask gate --profile ci 2>&1 | tee "$RUNNER_TEMP/gate.log"
+          test "$(tail -n 1 "$RUNNER_TEMP/gate.log")" = "gate: all 12 step(s) passed: fmt, clippy, nextest, doctest, deny, check-repo, lints, lint-allows, cargo-config, tool-config, file-size, vectors"
       - name: Upload the test report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -84,9 +91,17 @@ jobs:
         with:
           tool: cargo-nextest@${{ env.NEXTEST_VERSION }}
       - name: Tests
-        run: cargo xtask check nextest --profile ci
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo xtask check nextest --profile ci 2>&1 | tee "$RUNNER_TEMP/nextest.log"
+          test "$(tail -n 1 "$RUNNER_TEMP/nextest.log")" = "gate: all 1 step(s) passed: nextest"
       - name: Doctests
-        run: cargo xtask check doctest
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo xtask check doctest 2>&1 | tee "$RUNNER_TEMP/doctest.log"
+          test "$(tail -n 1 "$RUNNER_TEMP/doctest.log")" = "gate: all 1 step(s) passed: doctest"
       - name: Upload the test report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -46,7 +46,7 @@ Everything committed here, and everything written in its issues and pull request
   cargo xtask gate
   ```
 
-  It runs these steps in order and stops at the first that fails; `--keep-going` runs them all, and `cargo xtask check <step>` runs one alone.
+  It runs these steps in order and stops at the first that fails; `--keep-going` runs them all, and `cargo xtask check <step>` runs one alone. When every step it ran passed, its last line is `gate: all <n> step(s) passed: <the step names>` (for the whole gate: `gate: all 12 step(s) passed: fmt, clippy, nextest, doctest, deny, check-repo, lints, lint-allows, cargo-config, tool-config, file-size, vectors`); CI checks for that exact line. The gate has no option that skips a check.
 
   | Step | What it runs or checks |
   | --- | --- |
@@ -54,12 +54,12 @@ Everything committed here, and everything written in its issues and pull request
   | `clippy` | `cargo clippy --workspace --all-targets --locked -- -D warnings` |
   | `nextest` | `cargo nextest run --workspace --locked --profile <profile> --no-tests fail` (`--profile` on the gate picks it; the default is `default`) |
   | `doctest` | `cargo test --doc --workspace --locked` |
-  | `deny` | `cargo deny --locked check` against `deny.toml`, where every kind of finding is an error, not a warning: advisories (including unmaintained, unsound and yanked crates anywhere in the graph), bans (duplicate versions, wildcard requirements), licences (dev-dependencies included) and sources (crates.io only, no git dependency). It fetches the advisory database, so it needs the network. |
+  | `deny` | `cargo deny --locked check` against `deny.toml`, where every kind of finding is an error, not a warning: advisories (including unmaintained, unsound and yanked crates anywhere in the graph), bans (duplicate versions, dev-dependencies included, and wildcard requirements), licences (dev-dependencies included) and sources (crates.io only, no git dependency). It fetches the advisory database, so it needs the network. |
   | `check-repo` | The tracked-file, licence and `xtask` dependency rules above. |
-  | `lints` | `[workspace.lints]` keeps `unsafe_code = "forbid"`, `missing_docs = "deny"` and clippy `all` at deny; every package inherits it; every crate root carries the two attributes and sits in its own package folder; every `Cargo.toml` is a member of the workspace. |
-  | `lint-allows` | No `allow` or `expect` attribute names `missing_docs`, `unsafe_code`, `warnings` or a lint group. Allowing one specific other lint, with a reason, is fine. |
-  | `cargo-config` | A committed `.cargo/config.toml` holds `[alias]` and nothing else, and the only alias is `xtask`: any other alias could replace a cargo command the gate runs. |
-  | `tool-config` | `clippy.toml` and `rustfmt.toml` exist at the root and hold no settings (comments only), and no other `clippy.toml`, `.clippy.toml`, `rustfmt.toml` or `.rustfmt.toml` exists anywhere in the repository. Both tools use the first such file they find in the code's folder or a folder above it; the empty root files stop that search at the root, so a file above the repository cannot change the lints or the formatting. |
+  | `lints` | `[workspace.lints]` keeps `unsafe_code = "forbid"`, `missing_docs = "deny"` and clippy `all` at deny; every package inherits it; every crate root carries the two attributes and sits in its own package folder; every `Cargo.toml` is a member of the workspace, and no member is a package git ignores. |
+  | `lint-allows` | No `allow` or `expect` attribute names `missing_docs`, `unsafe_code`, `warnings` or a lint group. Allowing one specific other lint, with a reason, is fine. No attribute uses `clippy::msrv` (which makes clippy skip lints) or `rustfmt::skip` (which leaves code unformatted), in any form: outer, inner or inside `cfg_attr`. |
+  | `cargo-config` | A committed `.cargo/config.toml` holds `[alias]` and nothing else, and the only alias is `xtask`: any other alias could replace a cargo command the gate runs. A `.cargo/config` or `.cargo/config.toml` that git ignores fails too, since cargo reads it anyway. |
+  | `tool-config` | `clippy.toml` and `rustfmt.toml` exist at the root and hold no settings (comments only), and no other `clippy.toml`, `.clippy.toml`, `rustfmt.toml` or `.rustfmt.toml` exists anywhere in the repository. Both tools use the first such file they find in the code's folder or a folder above it; the empty root files stop that search at the root, so a file above the repository cannot change the lints or the formatting. The only toolchain file is `rust-toolchain.toml` at the root. A file of any of these names that git ignores fails too, since the tools read it anyway. |
   | `file-size` | The 700-line limit. |
   | `vectors` | The committed test vectors are exactly what the committed generator writes; see below. |
 
@@ -88,18 +88,31 @@ Everything committed here, and everything written in its issues and pull request
     | `NEXTEST_HIDE_PROGRESS_BAR`, `NEXTEST_SHOW_PROGRESS` | display only |
     | `NEXTEST_NO_INPUT_HANDLER` | stops nextest reading the keyboard, for runs without a terminal |
 
-  - git loses every `GIT_*` variable, reads neither the system nor the global configuration (only the global `core.excludesFile` is carried over, so files you ignore everywhere are ignored here too), ignores replacement objects, and runs with the file system monitor and the untracked cache off. The repository's own `.git/config` is still read: it is part of the checkout.
+  - git loses every `GIT_*` variable, reads neither the system nor the global configuration, ignores replacement objects, and runs with the file system monitor and the untracked cache off. What is carried over is your global ignore file, so files you ignore everywhere are ignored here too, as `git status` does: the global `core.excludesFile` when it is set, otherwise git's default `$XDG_CONFIG_HOME/git/ignore` or `~/.config/git/ignore`. Ignoring hides only untracked files, and the checks that a hidden file could fool (`cargo-config`, `tool-config`, `lints`) look at ignored files too. The repository's own `.git/config` is still read: it is part of the checkout.
   - Python loses every `PYTHON*` variable and runs with `-I -B`.
   - The rest of the environment, such as `PATH`, `HOME`, `RUSTUP_*` and `RUST_TEST_THREADS`, is passed on. Cargo still sets its own variables for the compilers, build scripts and tests it starts.
+- **Accepting a `deny` finding.** Never by changing a level away from "deny" or switching a check off. An advisory is accepted only as an entry `[advisories] ignore = [{ id = "RUSTSEC-…", reason = "…" }]`, and a duplicate version only as `[bans] skip = [{ crate = "name@version", reason = "…" }]`. Each entry has a reason that says why it is safe and when to look again (the release or date that should remove it), and arrives in a pull request of its own whose title names it, so the owner sees it. Remove the entry as soon as it is no longer needed; `unused-ignored-advisory = "deny"` fails the gate on an ignore that matches nothing.
 - **What committed configuration can do.** The `cargo-config` step limits a committed cargo config to the `xtask` alias, and the `tool-config` step keeps clippy and rustfmt on their defaults. `deny.toml`, `.config/nextest.toml` and `.github/workflows/` are reviewed like code: loosening one is a change to the gate.
 - **What is out of reach.** A cargo config outside the repository, such as `~/.cargo/config.toml` or one in `CARGO_HOME`, can still pass flags to a local run, and anything on `PATH` (a different `git`, `python3`, `cargo-nextest` or `cargo-deny`) or that changes how `cargo xtask` itself is built or started (a `CARGO_TARGET_<TRIPLE>_RUNNER` or `RUSTUP_TOOLCHAIN` set in your shell) is too. So a local pass is not proof: CI runs on a clean machine and is the authority.
 - `cargo xtask` itself builds with `--locked`, so it fails when `Cargo.lock` is out of date. After adding or changing a dependency, run a plain `cargo check` first to refresh the lockfile, and commit it.
-- CI (`.github/workflows/ci.yml`) runs on every pull request and on every push to `main`: the whole gate on x86-64 Linux, the tests and doctests again on arm64 Linux, and a build of the workspace and its tests on the MSRV. The job `CI OK` passes only when every other job passed. A new job must be added to the `needs` of `CI OK`. Actions are pinned by commit SHA, tools by version and runner images by release. A test of `xtask` (`xtask/src/workflow.rs`) reads every workflow file and composite action and checks that:
+- CI (`.github/workflows/ci.yml`) runs on every pull request and on every push to `main`: the whole gate on x86-64 Linux, the tests and doctests again on arm64 Linux, and a build of the workspace and its tests on the MSRV. The job `CI OK` passes only when every other job passed. A new job must be added to the `needs` of `CI OK`. Actions are pinned by commit SHA, tools by version and runner images by release. The steps that run the gate pass only when its last line is the exact final line above for the steps they ran, under `set -euo pipefail`. A test of `xtask` (`xtask/src/workflow.rs`) reads every workflow file and composite action and checks that:
+  - the jobs of `ci.yml` are exactly the copy pinned in `xtask/src/workflow/pinned.rs`, step by step: a change to what CI runs changes that copy in the same pull request;
+  - `ci.yml` runs on exactly `pull_request` and `push` to `main`, and no workflow runs on `pull_request_target` or `workflow_run`;
+  - every workflow has a top-level `permissions` with read scopes only, and so does every job that sets its own (exceptions would be listed, with reasons, in `xtask/src/workflow/rules.rs`; there are none);
+  - no workflow or job sets `defaults`, and each `env` sets only these names, at this level:
+
+    | Name | Level | Why |
+    | --- | --- | --- |
+    | `CARGO_TERM_COLOR` | workflow | colour in the logs |
+    | `CARGO_INCREMENTAL` | workflow | no incremental build output in CI, which keeps the cache small |
+    | `NEXTEST_VERSION`, `CARGO_DENY_VERSION` | workflow | the tool versions the install step installs |
+    | `MSRV` | job | the minimum supported Rust version the `msrv` job builds with |
+    | `RUSTUP_TOOLCHAIN` | job | makes every rustc and cargo of the `msrv` job the MSRV one |
+    | `RESULTS` | step | the results of the needed jobs, which the `CI OK` step reads |
+
   - exactly one job, in `ci.yml`, is named `CI OK`, and no job name is an expression;
-  - no workflow may write statuses or checks;
   - no job or step sets `continue-on-error`;
   - every runner image is a plain release name without `latest` in any case;
-  - `CI OK` runs with `if: always()` or `if: ${{ always() }}` and needs every other job;
-  - `CI OK` holds only its pinned step, which names its shell, and the workflow's `env` sets only `CARGO_*` and `NEXTEST_*` names.
+  - `CI OK` runs with `if: always()` or `if: ${{ always() }}`, needs every other job and holds only its one step, which names its shell.
 - Tests run under `cargo nextest`, configured in `.config/nextest.toml`: no retries, and a flaky, slow or leaking test fails. Nextest does not run doctests; those run with `cargo test --doc --workspace`.
-- Tests that run `git` use the same git setup as the gate, and do not even carry over the global ignore file. So they cannot touch a real repository when run from a hook, and no local configuration changes their result.
+- Tests that run `git` use the same git setup as the gate, but with no global ignore file at all, not even git's default one (`core.excludesFile` is set to the null device). So they cannot touch a real repository when run from a hook, and neither your git configuration nor your ignore files change their result.

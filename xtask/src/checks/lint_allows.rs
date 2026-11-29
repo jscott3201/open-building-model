@@ -11,6 +11,12 @@
 //! Allowing one specific other lint (`#[allow(dead_code)]`,
 //! `#[allow(clippy::too_many_arguments)]`) is not this check's business.
 //!
+//! It also fails on the tool attributes in [`TOOL_ATTRIBUTES`], wherever
+//! they appear in an attribute (outer, inner, inside `cfg_attr(..)`):
+//! `clippy::msrv`, which tells clippy to skip every lint that needs a newer
+//! Rust than the one named, and `rustfmt::skip` (and `rustfmt::skip::..`),
+//! which leaves code unformatted while `cargo fmt --check` passes.
+//!
 //! # Known limit
 //!
 //! This is a token scan. It does not see an attribute a macro builds from a
@@ -53,6 +59,9 @@ pub const PROTECTED: &[&str] = &[
     "clippy::suspicious",
     "rustdoc::all",
 ];
+
+/// Tool attributes no source file may carry: `(tool, name)`.
+pub const TOOL_ATTRIBUTES: &[(&str, &str)] = &[("clippy", "msrv"), ("rustfmt", "skip")];
 
 /// Runs the check over every Rust file of the tree.
 pub fn check(tree: &Tree) -> Result<Vec<Finding>, String> {
@@ -99,9 +108,26 @@ fn closing(tokens: &[Token], open: usize, left: char, right: char) -> Option<usi
     None
 }
 
-/// Inside one attribute: every `allow(..)` and `expect(..)`, at any depth.
+/// Inside one attribute: every `allow(..)` and `expect(..)`, and every
+/// tool attribute in [`TOOL_ATTRIBUTES`], at any depth.
 fn scan_attribute(path: &str, attribute: &[Token], findings: &mut Vec<Finding>) {
     for (at, token) in attribute.iter().enumerate() {
+        for (tool, name) in TOOL_ATTRIBUTES {
+            let path_matches = token.is_ident(tool)
+                && attribute.get(at + 1).is_some_and(|t| t.is_punct(':'))
+                && attribute.get(at + 2).is_some_and(|t| t.is_punct(':'))
+                && attribute.get(at + 3).is_some_and(|t| t.is_ident(name));
+            if path_matches {
+                findings.push(Finding::line(
+                    path,
+                    token.line,
+                    format!(
+                        "`{tool}::{name}` switches part of a tool off; the gate runs clippy and \
+                         rustfmt on all code with their defaults"
+                    ),
+                ));
+            }
+        }
         let Some(word) = token
             .ident()
             .filter(|word| matches!(*word, "allow" | "expect"))
@@ -183,6 +209,38 @@ mod tests {
     #[test]
     fn this_repository_passes() {
         assert_eq!(check(&this_repository()).unwrap(), []);
+    }
+
+    fn tool(line: usize, what: &str) -> String {
+        format!(
+            "{FILE}:{line}: `{what}` switches part of a tool off; the gate runs clippy and \
+             rustfmt on all code with their defaults"
+        )
+    }
+
+    #[test]
+    fn tool_attributes_that_switch_a_tool_off_fail() {
+        let source = "#![clippy::msrv = \"1.60\"]\n#[clippy::msrv = \"1.60\"]\nfn a() {}\n\
+                      #[rustfmt::skip]\nfn b() {}\n#![rustfmt::skip]\n\
+                      #[cfg_attr(test, rustfmt::skip)]\nfn c() {}\n\
+                      #[rustfmt::skip::macros(vec)]\nfn d() {}\n\
+                      #[cfg_attr(all(), clippy :: msrv = \"1.0\")]\nfn e() {}\n";
+        assert_eq!(
+            findings(source),
+            [
+                tool(1, "clippy::msrv"),
+                tool(2, "clippy::msrv"),
+                tool(4, "rustfmt::skip"),
+                tool(6, "rustfmt::skip"),
+                tool(7, "rustfmt::skip"),
+                tool(9, "rustfmt::skip"),
+                tool(11, "clippy::msrv"),
+            ]
+        );
+        // Text that only mentions them is fine.
+        let source = "//! `#[rustfmt::skip]`\n#[doc = \"clippy::msrv\"]\nfn f() {}\n\
+                      // #[rustfmt::skip]\nconst S: &str = \"#[clippy::msrv]\";\n";
+        assert_eq!(findings(source), NONE);
     }
 
     #[test]

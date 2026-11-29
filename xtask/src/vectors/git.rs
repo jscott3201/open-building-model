@@ -72,9 +72,35 @@ pub fn head_tree(
         });
         let (path, entry) =
             parsed.ok_or_else(|| format!("git ls-tree printed `{}`", shown(&entry)))?;
+        safe_path(&path)?;
         entries.insert(path, entry);
     }
     Ok(entries)
+}
+
+/// Fails unless `path` is relative and every component of it is a plain
+/// name, so that joining it to a folder cannot leave that folder: no empty
+/// component, no `.` or `..`, no `.git` in any case, and no backslash,
+/// colon or control character, which some systems read as a separator, a
+/// drive or worse. Git never writes such a tree, but one can be built by
+/// hand (`git mktree`).
+pub fn safe_path(path: &str) -> Result<(), String> {
+    let plain = |part: &str| {
+        !part.is_empty()
+            && part != "."
+            && part != ".."
+            && !part.eq_ignore_ascii_case(".git")
+            && !part.contains(['\\', ':'])
+            && !part.chars().any(char::is_control)
+    };
+    if !path.starts_with('/') && path.split('/').all(plain) {
+        return Ok(());
+    }
+    Err(format!(
+        "the last commit holds the path `{}`, which is not a plain relative path; nothing was \
+         written",
+        shown(path)
+    ))
 }
 
 /// Every index entry under `prefix`, by path; a path in conflict has more

@@ -128,6 +128,49 @@ impl Tree {
         &self.files
     }
 
+    /// The files on disk under the root that `wanted` picks by path but that
+    /// the tree does not list: files git ignores. A check whose files are
+    /// read by a tool from the disk, ignored or not, uses this to see them.
+    /// The `.git` folders and the build output folder `target` at the root
+    /// are not searched, and symlinks are not followed.
+    pub fn hidden(&self, wanted: &dyn Fn(&str) -> bool) -> Result<Vec<String>, String> {
+        fn walk(
+            tree: &Tree,
+            dir: &Path,
+            prefix: &str,
+            wanted: &dyn Fn(&str) -> bool,
+            out: &mut Vec<String>,
+        ) -> Result<(), String> {
+            let entries = fs::read_dir(dir)
+                .map_err(|e| format!("cannot list {}: {e}", shown(&dir.display().to_string())))?;
+            for entry in entries {
+                let entry = entry.map_err(|e| format!("cannot list a folder: {e}"))?;
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if name == ".git" || (prefix.is_empty() && name == "target") {
+                    continue;
+                }
+                let relative = if prefix.is_empty() {
+                    name
+                } else {
+                    format!("{prefix}/{name}")
+                };
+                let kind = entry
+                    .file_type()
+                    .map_err(|e| format!("cannot read {}: {e}", shown(&relative)))?;
+                if kind.is_dir() {
+                    walk(tree, &entry.path(), &relative, wanted, out)?;
+                } else if wanted(&relative) && !tree.has(&relative) {
+                    out.push(relative);
+                }
+            }
+            Ok(())
+        }
+        let mut out = Vec::new();
+        walk(self, &self.root, "", wanted, &mut out)?;
+        out.sort();
+        Ok(out)
+    }
+
     /// Whether `path` is one of the files.
     pub fn has(&self, path: &str) -> bool {
         self.files
@@ -234,7 +277,11 @@ pub mod fixture {
     /// neither the system nor the global configuration is read; unlike the
     /// gate's, not even the global ignore file is carried over.
     pub fn isolated_git(dir: &Path) -> Command {
-        git_with(dir, &crate::env::parent(), None)
+        git_with(
+            dir,
+            &crate::env::parent(),
+            Some(std::ffi::OsStr::new(crate::repo::NO_CONFIG)),
+        )
     }
 
     /// A small tree of files to run a check over, in a temporary folder
@@ -306,6 +353,17 @@ pub mod fixture {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.root);
         }
+    }
+
+    /// This process's environment with `XDG_CONFIG_HOME` pointing at a
+    /// folder whose git ignore file ignores every JSON and Python file.
+    pub fn hostile_ignore(home: &Fixture) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+        let mut parent: Vec<_> = crate::env::parent()
+            .into_iter()
+            .filter(|(name, _)| name != "XDG_CONFIG_HOME")
+            .collect();
+        parent.push(("XDG_CONFIG_HOME".into(), home.root().into()));
+        parent
     }
 
     /// The root of this repository.
@@ -389,6 +447,36 @@ mod tests {
     fn findings_print_as_path_line_message() {
         assert_eq!(Finding::line("a.rs", 3, "bad").to_string(), "a.rs:3: bad");
         assert_eq!(Finding::file("a.rs", "bad").to_string(), "a.rs: bad");
+    }
+
+    #[test]
+    fn the_test_git_reads_no_ignore_file_of_the_user() {
+        let home = Fixture::new().file("git/ignore", "*.json\n*.py\n");
+        let fixture = Fixture::new().file("a.json", "{}").file("b.py", "");
+        fixture.git(&["init", "--quiet"]);
+        let parent = super::fixture::hostile_ignore(&home);
+        // Plain git with no global configuration still reads the default
+        // ignore file.
+        let mut plain = std::process::Command::new("git");
+        crate::env::set(&mut plain, &parent, crate::env::strips_for_git);
+        let listed = plain
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .arg("-C")
+            .arg(fixture.root())
+            .args(["ls-files", "--others", "--exclude-standard"])
+            .output()
+            .expect("run git");
+        assert_eq!(listed.stdout, b"", "the seed does not work");
+        // The fixtures' git does not.
+        let git = || {
+            crate::repo::git_with(
+                fixture.root(),
+                &parent,
+                Some(std::ffi::OsStr::new(crate::repo::NO_CONFIG)),
+            )
+        };
+        let tree = Tree::from_git(fixture.root(), &git).unwrap();
+        assert_eq!(tree.files(), ["a.json", "b.py"]);
     }
 
     #[test]

@@ -149,6 +149,19 @@ pub const STEPS: &[Step] = &[
     ),
 ];
 
+/// The last line the gate prints when every selected step passed, naming
+/// them, so that CI can check that this exact run finished and passed: a
+/// generic "passed" printed by anything else does not match it. The gate has
+/// no option that skips a check, so the line never needs to say one was
+/// skipped.
+pub fn passed_line(names: &[&str]) -> String {
+    format!(
+        "gate: all {} step(s) passed: {}",
+        names.len(),
+        names.join(", ")
+    )
+}
+
 /// The step called `name`.
 pub fn find(name: &str) -> Option<&'static Step> {
     STEPS.iter().find(|step| step.name == name)

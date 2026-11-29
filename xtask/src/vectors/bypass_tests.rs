@@ -12,6 +12,17 @@ use crate::repo::git_with;
 const STALE: &str = "spec/evidence/vectors/a.json: the committed bytes differ from what the \
                      generator writes";
 
+/// Whether `git status` sees nothing to report in the vectors folder: the
+/// control that a test really fooled git.
+fn status_is_clean(fixture: &Fixture) -> bool {
+    isolated_git(fixture.root())
+        .args(["status", "--porcelain", "--", VECTORS])
+        .output()
+        .expect("run git status")
+        .stdout
+        .is_empty()
+}
+
 /// A repository whose commit holds a stale `a.json` while the working tree
 /// holds what the generator writes.
 fn stale_commit() -> Fixture {
@@ -26,6 +37,10 @@ fn assume_unchanged_does_not_hide_a_stale_commit() {
         "--assume-unchanged",
         "spec/evidence/vectors/a.json",
     ]);
+    assert!(
+        status_is_clean(&fixture),
+        "git status sees the change after all"
+    );
     assert_eq!(
         step(&fixture).unwrap_err(),
         differs(&[&format!(
@@ -43,6 +58,10 @@ fn skip_worktree_does_not_hide_a_stale_commit() {
         "--skip-worktree",
         "spec/evidence/vectors/a.json",
     ]);
+    assert!(
+        status_is_clean(&fixture),
+        "git status sees the change after all"
+    );
     assert_eq!(
         step(&fixture).unwrap_err(),
         differs(&[&format!(
@@ -84,7 +103,13 @@ fn git_dir_pointing_at_another_clone_is_ignored() {
     };
     assert_eq!(step_in(&fixture, PYTHON, &unguarded, &parent), Ok(()));
     // The gate's git drops both.
-    let guarded = || git_with(fixture.root(), &parent, None);
+    let guarded = || {
+        git_with(
+            fixture.root(),
+            &parent,
+            Some(std::ffi::OsStr::new(crate::repo::NO_CONFIG)),
+        )
+    };
     assert_eq!(
         step_in(&fixture, PYTHON, &guarded, &parent).unwrap_err(),
         differs(&[STALE])
@@ -104,6 +129,10 @@ fn a_clean_filter_does_not_hide_a_stale_commit() {
     fixture.git(&["config", "filter.pad.clean", "sed 's/{}/{ }/'"]);
     fixture.git(&["add", "."]);
     commit_staged(&fixture);
+    assert!(
+        status_is_clean(&fixture),
+        "git status sees the change after all"
+    );
     assert_eq!(step(&fixture).unwrap_err(), differs(&[STALE]));
 }
 
@@ -224,4 +253,112 @@ fn a_committed_generator_runs_even_from_a_dirty_checkout_of_other_files() {
     // Only the generator folder and the vectors are compared.
     let fixture = repository(WRITES_ONE, PASSES, "{}").file("spec/evidence/README.md", "edited");
     assert_eq!(step(&fixture), Ok(()));
+}
+
+#[test]
+fn a_hostile_global_ignore_file_does_not_change_the_fixture_suite() {
+    let home = Fixture::new().file("git/ignore", "*.json\n*.py\n");
+    let parent = crate::tree::fixture::hostile_ignore(&home);
+    let fixture = repository(WRITES_ONE, PASSES, "{}")
+        .file("spec/evidence/vectors/valid/new.json", "untracked");
+    let git = || {
+        git_with(
+            fixture.root(),
+            &parent,
+            Some(std::ffi::OsStr::new(crate::repo::NO_CONFIG)),
+        )
+    };
+    assert_eq!(
+        step_in(&fixture, PYTHON, &git, &parent).unwrap_err(),
+        differs(&[
+            "spec/evidence/vectors/valid/new.json: is in the working tree but not committed"
+        ])
+    );
+}
+
+/// Runs git in `fixture` with `input`, and returns what it printed.
+fn git_out(fixture: &Fixture, args: &[&str], input: &str) -> String {
+    use std::io::Write as _;
+    let mut child = isolated_git(fixture.root())
+        .args(args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("run git");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(input.as_bytes())
+        .expect("write to git");
+    let output = child.wait_with_output().expect("wait for git");
+    assert!(output.status.success(), "git {args:?} failed");
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+#[test]
+fn a_hand_built_tree_with_a_path_that_climbs_out_is_refused() {
+    for bad in ["..", ".", ".git", ".GIT", "a\\b", "c:d"] {
+        let fixture = repository(WRITES_ONE, PASSES, "{}");
+        let blob = |text: &str| git_out(&fixture, &["hash-object", "-w", "--stdin"], text);
+        let tree = |entries: &[(&str, &str, &str)]| {
+            let listing: String = entries
+                .iter()
+                .map(|(kind, id, name)| {
+                    let mode = if *kind == "tree" { "040000" } else { "100644" };
+                    format!("{mode} {kind} {id}\t{name}\n")
+                })
+                .collect();
+            git_out(&fixture, &["mktree"], &listing)
+        };
+        let generator = tree(&[
+            ("blob", &blob(WRITES_ONE), "gen.py"),
+            ("blob", &blob(PASSES), "check_rfc8785.py"),
+            ("blob", &blob("import os\n"), bad),
+        ]);
+        let vectors = tree(&[("blob", &blob("{}"), "a.json")]);
+        let evidence = tree(&[
+            ("tree", &generator, "generator"),
+            ("tree", &vectors, "vectors"),
+        ]);
+        let spec = tree(&[("tree", &evidence, "evidence")]);
+        let root = tree(&[("tree", &spec, "spec")]);
+        let commit = git_out(
+            &fixture,
+            &[
+                "-c",
+                "user.name=fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+                "commit-tree",
+                &root,
+                "-m",
+                "hand-built",
+            ],
+            "",
+        );
+        fixture.git(&["update-ref", "HEAD", &commit]);
+        let error = step(&fixture).unwrap_err();
+        assert_eq!(
+            error,
+            format!(
+                "the last commit holds the path `spec/evidence/generator/{}`, which is not a \
+                 plain relative path; nothing was written",
+                crate::text::shown(bad)
+            ),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn plain_paths_are_accepted_and_others_refused() {
+    for good in ["a", "spec/evidence/generator/gen.py", "a b/.c", "x..y"] {
+        assert_eq!(git::safe_path(good), Ok(()), "{good}");
+    }
+    for bad in [
+        "", "/a", "a//b", "a/", "./a", "a/../b", "a/.git/b", "a\\b", "c:", "a\nb",
+    ] {
+        assert!(git::safe_path(bad).is_err(), "{bad}");
+    }
 }

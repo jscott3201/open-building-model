@@ -12,6 +12,9 @@
 //! `cargo deny --locked check` prints help and exits 0. So `[alias]` may
 //! define only the names in [`ALLOWED_ALIASES`].
 //!
+//! Cargo reads these files whether git ignores them or not, so a cargo
+//! config that git ignores fails, whatever it holds.
+//!
 //! Out of reach: a cargo config outside the repository, such as the one in
 //! a contributor's home folder. CI runs on a clean machine and is the
 //! authority.
@@ -35,6 +38,13 @@ fn is_cargo_config(path: &str) -> bool {
 /// Runs the check over every cargo config file of the tree.
 pub fn check(tree: &Tree) -> Result<Vec<Finding>, String> {
     let mut findings = Vec::new();
+    for path in tree.hidden(&is_cargo_config)? {
+        findings.push(Finding::file(
+            &path,
+            "git ignores this cargo config, but cargo still reads it; delete it or move it out \
+             of the repository",
+        ));
+    }
     for path in tree.files().iter().filter(|path| is_cargo_config(path)) {
         let table = match tree.read(path)?.parse::<Table>() {
             Ok(table) => table,
@@ -99,6 +109,38 @@ mod tests {
 
     const NONE: [&str; 0] = [];
     const ALIAS: &str = "# Aliases.\n[alias]\nxtask = \"run --package xtask --\"\n";
+
+    #[test]
+    fn a_cargo_config_git_ignores_fails() {
+        let fixture = Fixture::new()
+            .file(".cargo/config.toml", ALIAS)
+            .file(".cargo/config", "[build]\nrustflags = [\"-Awarnings\"]\n")
+            .file("crates/a/.cargo/config.toml", ALIAS);
+        fixture.git(&["init", "--quiet"]);
+        std::fs::write(
+            fixture.root().join(".git/info/exclude"),
+            "/.cargo/config\ncrates/\n",
+        )
+        .unwrap();
+        let tree = crate::tree::Tree::from_git(fixture.root(), &|| {
+            crate::tree::fixture::isolated_git(fixture.root())
+        })
+        .unwrap();
+        let found: Vec<String> = check(&tree)
+            .unwrap()
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        let message = "git ignores this cargo config, but cargo still reads it; delete it or \
+                       move it out of the repository";
+        assert_eq!(
+            found,
+            [
+                format!(".cargo/config: {message}"),
+                format!("crates/a/.cargo/config.toml: {message}"),
+            ]
+        );
+    }
 
     #[test]
     fn this_repository_passes() {

@@ -142,7 +142,7 @@ fn depends_on_obm_profile(manifest: &str) -> bool {
 }
 
 /// The file that stands for "no configuration".
-const NO_CONFIG: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
+pub const NO_CONFIG: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
 
 /// Returns a `git` command that runs in `root`, as every check of the gate
 /// runs git.
@@ -152,9 +152,14 @@ const NO_CONFIG: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
 ///   or index, as they do inside a git hook.
 /// - The system and global configuration are not read
 ///   (`GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_GLOBAL`). The checks only read the
-///   repository, which needs neither; the one global setting carried over
-///   is `core.excludesFile`, so that files a contributor ignores everywhere
-///   are ignored here too, as they are by `git status`. The repository's own
+///   repository, which needs neither. What is carried over is the user's
+///   global ignore file, so that files a contributor ignores everywhere are
+///   ignored here too, as they are by `git status`: the global
+///   `core.excludesFile` when it is set, and otherwise git's own default,
+///   `$XDG_CONFIG_HOME/git/ignore` or `~/.config/git/ignore`, which git
+///   reads when that setting is unset. Ignoring hides only untracked files,
+///   and the checks that an untracked file could fool also look at ignored
+///   files ([`crate::tree::Tree::hidden`]). The repository's own
 ///   configuration is still read: it is part of the checkout.
 /// - Replacement objects are ignored (`--no-replace-objects`), so that
 ///   `git replace` cannot show other content than what was committed, and
@@ -167,7 +172,9 @@ pub fn git_at(root: &Path) -> Command {
     git_with(root, &env::parent(), global_excludes())
 }
 
-/// [`git_at`] with the given parent environment and global ignore file.
+/// [`git_at`] with the given parent environment and global ignore file:
+/// `excludes` is passed as `core.excludesFile`, and with `None` git uses its
+/// default file. [`NO_CONFIG`] there means no global ignore file at all.
 pub fn git_with(root: &Path, parent: &[(OsString, OsString)], excludes: Option<&OsStr>) -> Command {
     let real_root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let mut git = Command::new("git");
@@ -183,9 +190,9 @@ pub fn git_with(root: &Path, parent: &[(OsString, OsString)], excludes: Option<&
         ])
         .arg("-c")
         .arg(format!("safe.directory={}", real_root.display()));
-    if let Some(excludes) = excludes {
+    if let Some(file) = excludes {
         let mut setting = OsString::from("core.excludesFile=");
-        setting.push(excludes);
+        setting.push(file);
         git.arg("-c").arg(setting);
     }
     git.arg("-C").arg(root);

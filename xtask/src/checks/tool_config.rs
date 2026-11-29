@@ -11,6 +11,15 @@
 //! tool may exist anywhere in the repository. Comments and blank lines are
 //! allowed, to say why the files are there.
 //!
+//! The toolchain is chosen the same way: rustup reads the first
+//! `rust-toolchain.toml` or `rust-toolchain` in the current folder or a
+//! folder above it, so the only one allowed is `rust-toolchain.toml` at the
+//! root.
+//!
+//! The tools read these files from the disk whether git ignores them or
+//! not, so a file git ignores (through `.gitignore`, `.git/info/exclude` or
+//! a global ignore file) fails as well.
+//!
 //! `CLIPPY_CONF_DIR`, which points clippy elsewhere, is removed from the
 //! environment of every cargo command the gate runs.
 
@@ -27,6 +36,18 @@ const NAMES: &[&str] = &[
     ".rustfmt.toml",
 ];
 
+/// The file names rustup reads a toolchain from.
+const TOOLCHAIN_NAMES: &[&str] = &["rust-toolchain.toml", "rust-toolchain"];
+
+/// The one toolchain file allowed.
+const TOOLCHAIN: &str = "rust-toolchain.toml";
+
+/// Whether `path` is a file this check is about.
+fn watched(path: &str) -> bool {
+    let name = file_name(path);
+    NAMES.contains(&name) || TOOLCHAIN_NAMES.contains(&name)
+}
+
 /// Runs the check over the tree.
 pub fn check(tree: &Tree) -> Result<Vec<Finding>, String> {
     let mut findings = Vec::new();
@@ -39,7 +60,21 @@ pub fn check(tree: &Tree) -> Result<Vec<Finding>, String> {
             ));
         }
     }
+    for path in tree.hidden(&watched)? {
+        findings.push(Finding::file(
+            &path,
+            "git ignores this file, but clippy, rustfmt or rustup still reads it and it would \
+             change what the gate checks; delete it or move it out of the repository",
+        ));
+    }
     for path in tree.files() {
+        if TOOLCHAIN_NAMES.contains(&file_name(path)) && path != TOOLCHAIN {
+            findings.push(Finding::file(
+                path,
+                "the only toolchain file allowed is `rust-toolchain.toml` at the root: this one \
+                 would pick another toolchain for the code below it",
+            ));
+        }
         if !NAMES.contains(&file_name(path)) {
             continue;
         }
@@ -71,7 +106,7 @@ pub fn check(tree: &Tree) -> Result<Vec<Finding>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tree::fixture::{Fixture, this_repository};
+    use crate::tree::fixture::{Fixture, isolated_git, this_repository};
 
     fn findings(fixture: &Fixture) -> Vec<String> {
         check(&fixture.tree())
@@ -124,6 +159,59 @@ mod tests {
                  that the tool runs with its defaults",
                 "rustfmt.toml:1: holds a setting; this file must stay empty (comments only), so \
                  that the tool runs with its defaults",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_toolchain_file_other_than_the_root_one_fails() {
+        let fixture = clean()
+            .file("rust-toolchain.toml", "[toolchain]\nchannel = \"1.0.0\"\n")
+            .file("rust-toolchain", "1.0.0\n")
+            .file("crates/a/rust-toolchain.toml", "");
+        let message = "the only toolchain file allowed is `rust-toolchain.toml` at the root: this \
+                       one would pick another toolchain for the code below it";
+        assert_eq!(
+            findings(&fixture),
+            [
+                format!("crates/a/rust-toolchain.toml: {message}"),
+                format!("rust-toolchain: {message}"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_config_file_git_ignores_fails() {
+        let fixture = clean()
+            .file(".gitignore", "/crates/a/clippy.toml\n")
+            .file(
+                "crates/a/clippy.toml",
+                "too-many-arguments-threshold = 99\n",
+            )
+            .file("crates/b/rustfmt.toml", "disable_all_formatting = true\n")
+            .file("crates/b/rust-toolchain", "1.0.0\n")
+            .file("target/x/clippy.toml", "");
+        fixture.git(&["init", "--quiet"]);
+        std::fs::write(
+            fixture.root().join(".git/info/exclude"),
+            "/crates/b/\n/target/\n",
+        )
+        .unwrap();
+        let tree = Tree::from_git(fixture.root(), &|| isolated_git(fixture.root())).unwrap();
+        let found: Vec<String> = check(&tree)
+            .unwrap()
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        let message = "git ignores this file, but clippy, rustfmt or rustup still reads it and it \
+                       would change what the gate checks; delete it or move it out of the \
+                       repository";
+        assert_eq!(
+            found,
+            [
+                format!("crates/a/clippy.toml: {message}"),
+                format!("crates/b/rust-toolchain: {message}"),
+                format!("crates/b/rustfmt.toml: {message}"),
             ]
         );
     }

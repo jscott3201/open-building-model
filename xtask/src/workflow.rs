@@ -1,15 +1,25 @@
 //! Tests of the GitHub Actions files: the check `CI OK` is the one required
 //! on `main`, so it must be produced by exactly one job, that job must wait
 //! for every other job of its workflow and pass only when each of them
-//! passed, and nothing may let a failing job count as passed.
+//! passed, and nothing may let a job pass without doing its work.
 //!
 //! What they enforce, over every file in `.github/workflows/` and every
 //! composite action (`action.yml`, `action.yaml`) the repository holds:
 //!
+//! - the jobs of `ci.yml` are exactly the ones pinned in
+//!   [`pinned::JOBS`], step by step: changing what CI runs means changing
+//!   that copy in the same pull request. The steps that run the gate pass
+//!   only when its last output line is [`crate::steps::passed_line`] for
+//!   the steps they ran, under `pipefail`;
+//! - `ci.yml` runs on exactly `pull_request` and `push` to `main`, and no
+//!   workflow runs on `pull_request_target` or `workflow_run`;
+//! - every workflow has a top-level `permissions` that grants only read
+//!   scopes, and so does every job that sets its own;
+//! - no workflow or job sets `defaults`, and every `env`, at the workflow,
+//!   job and step level, sets only the names in [`rules::ALLOWED_ENV`] for
+//!   that level;
 //! - exactly one job, in `ci.yml`, is named `CI OK`, and no job name is an
 //!   expression, which could evaluate to that name;
-//! - no workflow grants `statuses: write`, `checks: write` or `write-all`,
-//!   with which a job could post a status or check run named `CI OK`;
 //! - no job and no step sets `continue-on-error`. On a step, it makes the
 //!   step's conclusion `success` when it fails. On a job, GitHub documents
 //!   that it "prevents a workflow run from failing when a job fails"
@@ -22,12 +32,9 @@
 //!   expression;
 //! - the `CI OK` job runs with exactly `always()` (or `${{ always() }}`),
 //!   needs every other job of its workflow, holds no other keys than its
-//!   name, condition, needs, runner, timeout and steps, and its steps are
-//!   exactly the pinned one below, which names its shell, so no default
-//!   shell, container or earlier step can change what it runs;
-//! - the workflow level `env` of that workflow sets only `CARGO_*` and
-//!   `NEXTEST_*` names, so it cannot set what bash reads at start, such as
-//!   `BASH_ENV` or `SHELLOPTS`.
+//!   name, condition, needs, runner, timeout and steps, and its one step
+//!   names its shell, so no default shell, container or earlier step can
+//!   change what it runs.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -86,13 +93,13 @@ fn problems(workflows: &[File], actions: &[File]) -> Result<Vec<String>, String>
     let mut fan_ins = Vec::new();
     for (path, text) in workflows {
         let workflow = parse(path, text)?;
-        permissions(path, "the workflow", &workflow["permissions"], &mut found);
+        let shown_path = shown(path);
+        rules::workflow(path, &workflow, &mut found);
         for (key, job) in jobs(path, &workflow)? {
             let key = key
                 .as_str()
-                .ok_or_else(|| format!("{path}: a job key is not a string"))?;
-            let shown_key = shown(key);
-            let at = format!("{path}: job `{shown_key}`");
+                .ok_or_else(|| format!("{shown_path}: a job key is not a string"))?;
+            let at = format!("{shown_path}: job `{}`", shown(key));
             let name = match &job["name"] {
                 Yaml::BadValue => key.to_owned(),
                 Yaml::String(name) => name.clone(),
@@ -109,12 +116,7 @@ fn problems(workflows: &[File], actions: &[File]) -> Result<Vec<String>, String>
             if name.trim().eq_ignore_ascii_case(FAN_IN) {
                 fan_ins.push((path.clone(), key.to_owned()));
             }
-            permissions(
-                path,
-                &format!("job `{shown_key}`"),
-                &job["permissions"],
-                &mut found,
-            );
+            rules::job(path, &at, job, &mut found);
             if !matches!(job["continue-on-error"], Yaml::BadValue) {
                 found.push(format!(
                     "{at}: sets `continue-on-error`, which lets the job fail without failing \
@@ -127,7 +129,7 @@ fn problems(workflows: &[File], actions: &[File]) -> Result<Vec<String>, String>
     }
     for (path, text) in actions {
         let action = parse(path, text)?;
-        steps_without_continue(path, &action["runs"]["steps"], &mut found);
+        steps_without_continue(&shown(path), &action["runs"]["steps"], &mut found);
     }
     match &fan_ins[..] {
         [(path, key)] if path == MAIN => {
@@ -141,7 +143,7 @@ fn problems(workflows: &[File], actions: &[File]) -> Result<Vec<String>, String>
         many => found.push(format!(
             "exactly one job, in `{MAIN}`, may be named `{FAN_IN}`; these are: {}",
             many.iter()
-                .map(|(path, key)| format!("{path} `{}`", shown(key)))
+                .map(|(path, key)| format!("{} `{}`", shown(path), shown(key)))
                 .collect::<Vec<_>>()
                 .join(", ")
         )),
@@ -149,24 +151,16 @@ fn problems(workflows: &[File], actions: &[File]) -> Result<Vec<String>, String>
     Ok(found)
 }
 
-/// Fails a `permissions` value that lets a job write statuses or checks.
-fn permissions(path: &str, what: &str, value: &Yaml, found: &mut Vec<String>) {
-    let bad = match value {
-        Yaml::String(all) => all.trim() == "write-all",
-        Yaml::Hash(table) => ["statuses", "checks"].iter().any(|scope| {
-            table
-                .get(&Yaml::String((*scope).to_owned()))
-                .is_some_and(|level| {
-                    level.as_str() != Some("read") && level.as_str() != Some("none")
-                })
-        }),
-        _ => false,
-    };
-    if bad {
-        found.push(format!(
-            "{path}: {what} may write statuses or checks, so a job could post `{FAN_IN}` itself"
-        ));
-    }
+/// What is wrong with the repository's own workflows: the rules of
+/// [`problems`], and `ci.yml`'s events and jobs against the pinned copy.
+fn repository_problems(workflows: &[File], actions: &[File]) -> Result<Vec<String>, String> {
+    let mut found = problems(workflows, actions)?;
+    let (_, text) = workflows
+        .iter()
+        .find(|(path, _)| path == MAIN)
+        .ok_or("the main workflow is missing")?;
+    rules::pinned(&parse(MAIN, text)?, &mut found);
+    Ok(found)
 }
 
 /// Fails any step in `steps` that sets `continue-on-error`.
@@ -258,18 +252,6 @@ fn fan_in(workflow: &Yaml, key: &str, found: &mut Vec<String>) -> Result<(), Str
              `RESULTS` variable and the script pinned in xtask/src/workflow.rs"
         ));
     }
-    if let Some(env) = workflow["env"].as_hash() {
-        for name in env.keys() {
-            let name = name.as_str().unwrap_or("");
-            if !(name.starts_with("CARGO_") || name.starts_with("NEXTEST_")) {
-                found.push(format!(
-                    "{MAIN}: the workflow `env` sets `{}`; only `CARGO_*` and `NEXTEST_*` names \
-                     are allowed there, so nothing can change how `{FAN_IN}` runs its shell",
-                    shown(name)
-                ));
-            }
-        }
-    }
     Ok(())
 }
 
@@ -322,5 +304,11 @@ fn repository_files(root: &Path) -> (Vec<File>, Vec<File>) {
     (workflows, actions)
 }
 
+mod pinned;
+mod rules;
+
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod mutation_tests;

@@ -39,7 +39,7 @@ fn the_workflows_of_this_repository_pass() {
     let root = crate::tree::fixture::workspace_root();
     let (workflows, actions) = repository_files(&root);
     assert!(workflows.iter().any(|(path, _)| path == MAIN));
-    assert_eq!(problems(&workflows, &actions).unwrap(), NONE);
+    assert_eq!(repository_problems(&workflows, &actions).unwrap(), NONE);
 }
 
 #[test]
@@ -114,7 +114,8 @@ fn the_fan_in_steps_are_pinned() {
         String::new(),
     ] {
         let text = main(&format!("{GOOD}    steps:\n{steps}"));
-        assert_eq!(check(&[text]), [PINNED], "{steps}");
+        let found = check(&[text]);
+        assert_eq!(found.last().map(String::as_str), Some(PINNED), "{steps}");
     }
 }
 
@@ -148,8 +149,8 @@ fn the_workflow_env_cannot_reach_the_fan_in_shell() {
     assert_eq!(
         check(&[(path, text)]),
         [
-            ".github/workflows/ci.yml: the workflow `env` sets `BASH_ENV`; only `CARGO_*` and \
-          `NEXTEST_*` names are allowed there, so nothing can change how `CI OK` runs its shell"
+            ".github/workflows/ci.yml: sets `BASH_ENV` in its workflow `env`, which is not on the \
+             list in xtask/src/workflow/rules.rs"
         ]
     );
 }
@@ -245,24 +246,40 @@ fn only_one_job_anywhere_may_produce_the_required_check() {
 }
 
 #[test]
-fn a_workflow_that_may_write_statuses_or_checks_fails() {
-    for grant in [
-        "permissions: write-all\n",
-        "permissions:\n  statuses: write\n",
-        "permissions:\n  checks: write\n",
+fn a_workflow_whose_token_may_write_fails() {
+    let refused = |scope: &str| {
+        format!(
+            ".github/workflows/other.yml: the workflow grants more than read (`{scope}`); only \
+             read scopes are allowed unless xtask/src/workflow/rules.rs lists an exception \
+             with its reason"
+        )
+    };
+    for (grant, scope) in [
+        ("permissions: write-all\n", "write-all"),
+        ("permissions:\n  statuses: write\n", "statuses"),
+        ("permissions:\n  checks: write\n", "checks"),
+        ("permissions:\n  contents: write\n", "contents"),
+        (
+            "permissions:\n  contents: read\n  pull-requests: write\n",
+            "pull-requests",
+        ),
     ] {
         let other = (
             ".github/workflows/other.yml".to_owned(),
             format!("on: push\n{grant}jobs:\n  x:\n    runs-on: ubuntu-24.04\n"),
         );
-        assert_eq!(
-            check(&[main(GOOD), other]),
-            [
-                ".github/workflows/other.yml: the workflow may write statuses or checks, so a job \
-              could post `CI OK` itself"
-            ],
-            "{grant}"
+        assert_eq!(check(&[main(GOOD), other]), [refused(scope)], "{grant}");
+    }
+    for grant in [
+        "permissions: read-all\n",
+        "permissions: {}\n",
+        "permissions:\n  contents: none\n",
+    ] {
+        let other = (
+            ".github/workflows/other.yml".to_owned(),
+            format!("on: push\n{grant}jobs:\n  x:\n    runs-on: ubuntu-24.04\n"),
         );
+        assert_eq!(check(&[main(GOOD), other]), NONE, "{grant}");
     }
     let (path, text) = main(GOOD);
     let text = text.replace(
@@ -272,9 +289,42 @@ fn a_workflow_that_may_write_statuses_or_checks_fails() {
     assert_eq!(
         check(&[(path, text)]),
         [
-            ".github/workflows/ci.yml: job `a` may write statuses or checks, so a job could post \
-          `CI OK` itself"
+            ".github/workflows/ci.yml: job `a`: the job grants more than read (`statuses`); only \
+          read scopes are allowed unless xtask/src/workflow/rules.rs lists an exception with its \
+          reason"
         ]
+    );
+}
+
+#[test]
+fn a_workflow_without_top_level_permissions_fails() {
+    let other = (
+        ".github/workflows/other.yml".to_owned(),
+        "on: push\njobs:\n  x:\n    runs-on: ubuntu-24.04\n".to_owned(),
+    );
+    assert_eq!(
+        check(&[main(GOOD), other]),
+        [
+            ".github/workflows/other.yml: has no top-level `permissions`, so its token gets the \
+          repository's default, which is set outside the repository; set `permissions: { \
+          contents: read }`"
+        ]
+    );
+}
+
+#[test]
+fn a_workflow_file_name_is_shown_escaped() {
+    let other = (
+        ".github/workflows/x\ngate: all passed.yml".to_owned(),
+        "on: push\njobs:\n  x:\n    runs-on: ubuntu-latest\n".to_owned(),
+    );
+    let found = check(&[main(GOOD), other]);
+    assert!(found.iter().all(|line| !line.contains('\n')), "{found:?}");
+    assert!(
+        found
+            .iter()
+            .any(|line| line.starts_with(".github/workflows/x\\ngate")),
+        "{found:?}"
     );
 }
 
