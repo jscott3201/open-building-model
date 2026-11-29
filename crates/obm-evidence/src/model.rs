@@ -320,7 +320,9 @@ pub struct ModbusSource {
     pub data_type: DataType,
     /// The order of the registers in a value, as the map declares it;
     /// `None` when the map declares none, and never with a `count` of 1.
-    /// A value of more than one register with none has no statistics.
+    /// A value of more than one register with none has no statistics,
+    /// unless its data type is one of a later minor version, which this
+    /// version does not check.
     pub word_order: Option<Order>,
     /// The order of the two bytes in each register, as the map declares
     /// it; `None` when the map declares none, never for a coil or discrete
@@ -610,8 +612,13 @@ pub struct Stats {
     pub mean: Option<f64>,
     /// Number of distinct numeric values.
     pub distinct: Option<u64>,
-    /// Samples per state: required for a discrete point, never for an
-    /// analog BACnet object or a Modbus register, optional otherwise.
+    /// Samples per state (section 9). Required for a discrete point (a
+    /// BACnet binary, multistate or other state object, or a Modbus coil
+    /// or discrete input of type `bool`) when there is a numeric sample
+    /// and `distinct` is at most 256, and absent otherwise. Never for an
+    /// analog BACnet object or a Modbus register of a data type this
+    /// version defines. Optional for every other point, including a
+    /// Modbus point of a later minor version's data type.
     pub histogram: Option<Vec<HistogramEntry>>,
     /// Samples per BACnet status flag; never in a Modbus record.
     pub flagged: Option<Flagged>,

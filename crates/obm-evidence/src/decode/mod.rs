@@ -25,7 +25,8 @@ pub(crate) struct Ctx {
     pub histogram: Histogram,
     /// True for a Modbus point of more than one register whose map
     /// declares no word order, so the value cannot be decoded and there are
-    /// no statistics (section 9).
+    /// no statistics (section 9). Always false for a data type of a later
+    /// minor version, which this version does not check.
     pub modbus_undecodable: bool,
 }
 

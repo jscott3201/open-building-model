@@ -144,8 +144,20 @@
     {
       "file": "valid/modbus-later-minor-data-type.json",
       "valid": true,
-      "digest": "obm:evidence1:6584717f0d2117d2804aee99aa43e8099f04914f068597671758ae9275df66bb",
-      "description": "A 1.999 record of a Modbus register with a data type and a member this reader does not know, no orders, and statistics: the statistics rule is not checked for an unknown data type."
+      "digest": "obm:evidence1:e4f486579245562f227a18bc86d6f3212c3f6a5bbed607590ff845c97c0fee54",
+      "description": "A 1.999 record of four Modbus registers with a data type and a member this reader does not know, no word order, and statistics: the rule that a value of several registers needs a word order is not checked for an unknown data type."
+    },
+    {
+      "file": "valid/modbus-later-minor-histogram.json",
+      "valid": true,
+      "digest": "obm:evidence1:72745286212cb84761111f457c244e27745def933b51afc3019da537cdba300a",
+      "description": "A 1.999 record of a Modbus register of an unknown data type, a single bit, with a two-state histogram: a histogram is forbidden only for registers of the data types this version defines."
+    },
+    {
+      "file": "valid/modbus-later-minor-coils.json",
+      "valid": true,
+      "digest": "obm:evidence1:56f3730faf86feb1e315ab861fadc7e60ae13f0dbbf8b7d096fc370a13fb92ad",
+      "description": "A 1.999 record of eight coils of an unknown data type with statistics and no histogram: a histogram is required only for coils of the data types this version defines."
     },
     {
       "file": "invalid/02-invalid-utf8.json",
@@ -1134,7 +1146,7 @@
       "valid": false,
       "rule": 15,
       "rule_name": "missing_field",
-      "description": "An empty raw-form text: its hex is missing."
+      "description": "An empty raw-form text in a Modbus record, where it needs no charset: its hex is missing."
     },
     {
       "file": "invalid/17-raw-bad-hex-unknown-member.json",
@@ -1164,7 +1176,47 @@
       "also_breaks": [
         6
       ],
-      "description": "A key that breaks the key pattern and is out of order: the key's name is checked first."
+      "description": "A key that breaks the key pattern and is out of order, in a 1.999 record: the key's name is checked first."
+    },
+    {
+      "file": "invalid/22-raw-bad-hex-two-byte-characters.json",
+      "valid": false,
+      "rule": 22,
+      "rule_name": "text_too_long",
+      "also_breaks": [
+        23
+      ],
+      "description": "A raw form whose hex is 1025 two-byte characters: 2050 bytes, so it is over the bound before it is bad hex."
+    },
+    {
+      "file": "invalid/26-first-before-window-without-last.json",
+      "valid": false,
+      "rule": 26,
+      "rule_name": "time_order",
+      "also_breaks": [
+        28
+      ],
+      "description": "A first sample before the window starts, and no last: the pair is checked though last is missing."
+    },
+    {
+      "file": "invalid/26-no-samples-first-before-window.json",
+      "valid": false,
+      "rule": 26,
+      "rule_name": "time_order",
+      "also_breaks": [
+        28
+      ],
+      "description": "No samples, and a first sample time before the window starts."
+    },
+    {
+      "file": "invalid/26-last-after-window-without-first.json",
+      "valid": false,
+      "rule": 26,
+      "rule_name": "time_order",
+      "also_breaks": [
+        28
+      ],
+      "description": "A last sample after the window ends, and no first."
     },
     {
       "file": "invalid/25-priority-array-on-modbus.json",

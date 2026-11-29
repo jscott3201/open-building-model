@@ -129,13 +129,31 @@ fn check(s: &Stats, ctx: Ctx) -> Result<(), Error> {
             "the window ends before it starts",
         ));
     }
-    if let (Some(first), Some(last)) = (&s.first, &s.last)
-        && (first < &s.window_start || first > last || last > &s.window_end)
+    // Each pair on its own, so that one time present is still checked.
+    if s.first
+        .as_ref()
+        .is_some_and(|first| first < &s.window_start)
     {
         return Err(rule(
             Rule::TimeOrder,
             "first",
-            "first and last must lie in order inside the window",
+            "the first sample is before the window starts",
+        ));
+    }
+    if let (Some(first), Some(last)) = (&s.first, &s.last)
+        && first > last
+    {
+        return Err(rule(
+            Rule::TimeOrder,
+            "last",
+            "the last sample is before the first",
+        ));
+    }
+    if s.last.as_ref().is_some_and(|last| last > &s.window_end) {
+        return Err(rule(
+            Rule::TimeOrder,
+            "last",
+            "the last sample is after the window ends",
         ));
     }
     // Rule 28.
@@ -290,13 +308,18 @@ pub(crate) fn check_against_record(
     first_seen: &Timestamp,
     last_seen: &Timestamp,
 ) -> Result<(), Error> {
-    if let (Some(first), Some(last)) = (&s.first, &s.last)
-        && (first < first_seen || last > last_seen)
-    {
+    if s.first.as_ref().is_some_and(|first| first < first_seen) {
         return Err(rule(
             Rule::TimeOrder,
             "first",
-            "samples must lie between first_seen and last_seen",
+            "the first sample is before first_seen",
+        ));
+    }
+    if s.last.as_ref().is_some_and(|last| last > last_seen) {
+        return Err(rule(
+            Rule::TimeOrder,
+            "last",
+            "the last sample is after last_seen",
         ));
     }
     Ok(())
