@@ -15,10 +15,12 @@
 
 mod cargo_meta;
 mod checks;
+mod env;
 mod fetch;
 mod lex;
 mod repo;
 mod steps;
+mod text;
 mod tree;
 mod vectors;
 #[cfg(test)]
@@ -47,7 +49,6 @@ mod pin;
 #[path = "../../crates/obm-profile/src/verify.rs"]
 mod verify;
 
-use std::env;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -177,7 +178,7 @@ fn finish(result: Result<(), String>) -> ExitCode {
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = env::args().skip(1).collect();
+    let args: Vec<String> = std::env::args().skip(1).collect();
     match parse(&args) {
         Ok(Request::Gate(options)) => run(&STEPS.iter().collect::<Vec<_>>(), &options),
         Ok(Request::Check(name, options)) => match steps::find(name) {

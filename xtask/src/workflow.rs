@@ -1,215 +1,326 @@
-//! Tests of the CI workflow file: the job `CI OK` is the one check required
-//! on `main`, so it must wait for every other job. A job left out of its
-//! `needs` could fail without blocking a merge.
+//! Tests of the GitHub Actions files: the check `CI OK` is the one required
+//! on `main`, so it must be produced by exactly one job, that job must wait
+//! for every other job of its workflow and pass only when each of them
+//! passed, and nothing may let a failing job count as passed.
+//!
+//! What they enforce, over every file in `.github/workflows/` and every
+//! composite action (`action.yml`, `action.yaml`) the repository holds:
+//!
+//! - exactly one job, in `ci.yml`, is named `CI OK`, and no job name is an
+//!   expression, which could evaluate to that name;
+//! - no workflow grants `statuses: write`, `checks: write` or `write-all`,
+//!   with which a job could post a status or check run named `CI OK`;
+//! - no job and no step sets `continue-on-error`. On a step, it makes the
+//!   step's conclusion `success` when it fails. On a job, GitHub documents
+//!   that it "prevents a workflow run from failing when a job fails"
+//!   (workflow syntax, `jobs.<job_id>.continue-on-error`); the `needs`
+//!   context then documents only that `needs.<job_id>.result` is one of
+//!   `success`, `failure`, `cancelled` or `skipped`, and a needed job
+//!   with it set was seen to let `CI OK` pass while that job failed;
+//! - every runner image is named by release: a plain name, without
+//!   `latest` in any case (labels are not case-sensitive), and not an
+//!   expression;
+//! - the `CI OK` job runs with exactly `always()` (or `${{ always() }}`),
+//!   needs every other job of its workflow, holds no other keys than its
+//!   name, condition, needs, runner, timeout and steps, and its steps are
+//!   exactly the pinned one below, which names its shell, so no default
+//!   shell, container or earlier step can change what it runs;
+//! - the workflow level `env` of that workflow sets only `CARGO_*` and
+//!   `NEXTEST_*` names, so it cannot set what bash reads at start, such as
+//!   `BASH_ENV` or `SHELLOPTS`.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
+use yaml_rust2::yaml::Hash;
 use yaml_rust2::{Yaml, YamlLoader};
 
-/// The workflow file, from the repository root.
-const WORKFLOW: &str = ".github/workflows/ci.yml";
+use crate::text::shown;
 
-/// The display name of the fan-in job.
+/// The folder of workflow files, from the repository root.
+const WORKFLOWS: &str = ".github/workflows";
+
+/// The workflow that holds the fan-in job.
+const MAIN: &str = ".github/workflows/ci.yml";
+
+/// The display name of the fan-in job: the required check.
 const FAN_IN: &str = "CI OK";
 
 /// The conditions the fan-in job may run under, after trimming.
 const ALWAYS: &[&str] = &["always()", "${{ always() }}"];
 
-/// What is wrong with the fan-in job of the workflow in `text`.
-fn fan_in_problems(text: &str) -> Result<Vec<String>, String> {
-    let documents = YamlLoader::load_from_str(text)
-        .map_err(|error| format!("the workflow cannot be parsed: {error}"))?;
-    let jobs = documents
-        .first()
-        .and_then(|document| document["jobs"].as_hash())
-        .ok_or("the workflow has no `jobs` table")?;
-    let mut fan_in = None;
-    let mut others = BTreeSet::new();
-    for (key, job) in jobs {
-        let key = key.as_str().ok_or("a job key is not a string")?;
-        if job["name"].as_str() == Some(FAN_IN) {
-            if fan_in.replace(job).is_some() {
-                return Err(format!("more than one job is named `{FAN_IN}`"));
+/// The keys the fan-in job may have.
+const FAN_IN_KEYS: &[&str] = &["name", "if", "needs", "runs-on", "timeout-minutes", "steps"];
+
+/// The one step of the fan-in job: its name, shell, environment and script.
+const STEP_NAME: &str = "Every job passed";
+const STEP_SHELL: &str = "bash";
+const STEP_ENV: (&str, &str) = ("RESULTS", "${{ join(needs.*.result, ' ') }}");
+const STEP_RUN: &str = "echo \"job results: $RESULTS\"\n[ -n \"$RESULTS\" ] || exit 1\n\
+                        for result in $RESULTS; do\n  [ \"$result\" = \"success\" ] || exit 1\n\
+                        done\n";
+
+/// One file: its path from the repository root and its text.
+type File = (String, String);
+
+/// Parses `text`, the file at `path`, into its first document.
+fn parse(path: &str, text: &str) -> Result<Yaml, String> {
+    let mut documents = YamlLoader::load_from_str(text)
+        .map_err(|error| format!("{path} cannot be parsed: {error}"))?;
+    if documents.is_empty() {
+        return Err(format!("{path} is empty"));
+    }
+    Ok(documents.swap_remove(0))
+}
+
+/// The `jobs` table of a workflow.
+fn jobs<'a>(path: &str, workflow: &'a Yaml) -> Result<&'a Hash, String> {
+    workflow["jobs"]
+        .as_hash()
+        .ok_or_else(|| format!("{path} has no `jobs` table"))
+}
+
+/// What is wrong with the workflows and composite actions given.
+fn problems(workflows: &[File], actions: &[File]) -> Result<Vec<String>, String> {
+    let mut found = Vec::new();
+    let mut fan_ins = Vec::new();
+    for (path, text) in workflows {
+        let workflow = parse(path, text)?;
+        permissions(path, "the workflow", &workflow["permissions"], &mut found);
+        for (key, job) in jobs(path, &workflow)? {
+            let key = key
+                .as_str()
+                .ok_or_else(|| format!("{path}: a job key is not a string"))?;
+            let shown_key = shown(key);
+            let at = format!("{path}: job `{shown_key}`");
+            let name = match &job["name"] {
+                Yaml::BadValue => key.to_owned(),
+                Yaml::String(name) => name.clone(),
+                _ => {
+                    found.push(format!("{at}: its name is not a string"));
+                    continue;
+                }
+            };
+            if name.contains("${{") {
+                found.push(format!(
+                    "{at}: its name is an expression, which could evaluate to `{FAN_IN}`"
+                ));
             }
-        } else {
-            others.insert(key);
+            if name.trim().eq_ignore_ascii_case(FAN_IN) {
+                fan_ins.push((path.clone(), key.to_owned()));
+            }
+            permissions(
+                path,
+                &format!("job `{shown_key}`"),
+                &job["permissions"],
+                &mut found,
+            );
+            if !matches!(job["continue-on-error"], Yaml::BadValue) {
+                found.push(format!(
+                    "{at}: sets `continue-on-error`, which lets the job fail without failing \
+                     the run"
+                ));
+            }
+            steps_without_continue(&at, &job["steps"], &mut found);
+            runner(&at, &job["runs-on"], &mut found);
         }
     }
-    let fan_in = fan_in.ok_or(format!("no job is named `{FAN_IN}`"))?;
-    let needs: BTreeSet<&str> = match &fan_in["needs"] {
+    for (path, text) in actions {
+        let action = parse(path, text)?;
+        steps_without_continue(path, &action["runs"]["steps"], &mut found);
+    }
+    match &fan_ins[..] {
+        [(path, key)] if path == MAIN => {
+            let (_, text) = workflows
+                .iter()
+                .find(|(path, _)| path == MAIN)
+                .ok_or("the main workflow is missing")?;
+            fan_in(&parse(MAIN, text)?, key, &mut found)?;
+        }
+        [] => found.push(format!("no job in `{MAIN}` is named `{FAN_IN}`")),
+        many => found.push(format!(
+            "exactly one job, in `{MAIN}`, may be named `{FAN_IN}`; these are: {}",
+            many.iter()
+                .map(|(path, key)| format!("{path} `{}`", shown(key)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+    }
+    Ok(found)
+}
+
+/// Fails a `permissions` value that lets a job write statuses or checks.
+fn permissions(path: &str, what: &str, value: &Yaml, found: &mut Vec<String>) {
+    let bad = match value {
+        Yaml::String(all) => all.trim() == "write-all",
+        Yaml::Hash(table) => ["statuses", "checks"].iter().any(|scope| {
+            table
+                .get(&Yaml::String((*scope).to_owned()))
+                .is_some_and(|level| {
+                    level.as_str() != Some("read") && level.as_str() != Some("none")
+                })
+        }),
+        _ => false,
+    };
+    if bad {
+        found.push(format!(
+            "{path}: {what} may write statuses or checks, so a job could post `{FAN_IN}` itself"
+        ));
+    }
+}
+
+/// Fails any step in `steps` that sets `continue-on-error`.
+fn steps_without_continue(at: &str, steps: &Yaml, found: &mut Vec<String>) {
+    let Some(steps) = steps.as_vec() else {
+        return;
+    };
+    for (index, step) in steps.iter().enumerate() {
+        if !matches!(step["continue-on-error"], Yaml::BadValue) {
+            found.push(format!(
+                "{at}: step {} sets `continue-on-error`, which makes a failing step count as \
+                 passed",
+                index + 1
+            ));
+        }
+    }
+}
+
+/// Fails a runner image that is not a plain name by release.
+fn runner(at: &str, runs_on: &Yaml, found: &mut Vec<String>) {
+    match runs_on.as_str() {
+        Some(image) if image.to_ascii_lowercase().contains("latest") => found.push(format!(
+            "{at}: runs on `{}`; name the image by release instead",
+            shown(image)
+        )),
+        Some(image) if image.contains("${{") => found.push(format!(
+            "{at}: names its runner with an expression; name the image by release"
+        )),
+        Some(_) => {}
+        None => found.push(format!(
+            "{at}: has no plain `runs-on` image name; name the image by release"
+        )),
+    }
+}
+
+/// What is wrong with the fan-in job `key` of the main workflow.
+fn fan_in(workflow: &Yaml, key: &str, found: &mut Vec<String>) -> Result<(), String> {
+    let jobs = jobs(MAIN, workflow)?;
+    let job = &workflow["jobs"][key];
+    let at = format!("{MAIN}: `{FAN_IN}`");
+    if let Some(table) = job.as_hash() {
+        for extra in table.keys().filter_map(Yaml::as_str) {
+            if !FAN_IN_KEYS.contains(&extra) {
+                found.push(format!(
+                    "{at} may not set `{}`; it holds only {}",
+                    shown(extra),
+                    FAN_IN_KEYS.join(", ")
+                ));
+            }
+        }
+    }
+    let others: BTreeSet<&str> = jobs
+        .keys()
+        .filter_map(Yaml::as_str)
+        .filter(|other| *other != key)
+        .collect();
+    let needs: BTreeSet<&str> = match &job["needs"] {
         Yaml::String(one) => BTreeSet::from([one.as_str()]),
         Yaml::Array(many) => many.iter().filter_map(Yaml::as_str).collect(),
         _ => BTreeSet::new(),
     };
-    let mut problems = Vec::new();
-    for job in others.difference(&needs) {
-        problems.push(format!(
-            "job `{job}` is not in the `needs` of `{FAN_IN}`, so its failure would not block a \
-             merge"
+    for other in others.difference(&needs) {
+        found.push(format!(
+            "job `{}` is not in the `needs` of `{FAN_IN}`, so its failure would not block a \
+             merge",
+            shown(other)
         ));
     }
     for name in needs.difference(&others) {
-        problems.push(format!("`{FAN_IN}` needs `{name}`, which is not a job"));
+        found.push(format!(
+            "`{FAN_IN}` needs `{}`, which is not a job",
+            shown(name)
+        ));
     }
     // Without it, a failed job skips the fan-in job, and a skipped required
-    // check does not block a merge.
-    // Exactly that: any other condition, such as `always() && ..`, can skip
-    // it on some events.
-    if !fan_in["if"]
+    // check does not block a merge. Exactly that: any other condition, such
+    // as `always() && ..`, can skip it on some events.
+    if !job["if"]
         .as_str()
         .is_some_and(|condition| ALWAYS.contains(&condition.trim()))
     {
-        problems.push(format!(
-            "`{FAN_IN}` must run with `if: ${{{{ always() }}}}`"
+        found.push(format!(
+            "{at} must run with exactly `if: always()` or `if: ${{{{ always() }}}}`"
         ));
     }
-    Ok(problems)
-}
-
-/// What the runner images of the workflow in `text` get wrong: every job
-/// names its image by release, never `-latest`, so the image changes only in
-/// a reviewed change. A matrix or an expression would hide the name, so
-/// `runs-on` must be a plain string.
-fn runner_problems(text: &str) -> Result<Vec<String>, String> {
-    let documents = YamlLoader::load_from_str(text)
-        .map_err(|error| format!("the workflow cannot be parsed: {error}"))?;
-    let jobs = documents
-        .first()
-        .and_then(|document| document["jobs"].as_hash())
-        .ok_or("the workflow has no `jobs` table")?;
-    let mut problems = Vec::new();
-    for (key, job) in jobs {
-        let key = key.as_str().ok_or("a job key is not a string")?;
-        match job["runs-on"].as_str() {
-            Some(image) if image.contains("latest") => problems.push(format!(
-                "job `{key}` runs on `{image}`; name the image by release instead"
-            )),
-            Some(image) if image.contains("${{") => problems.push(format!(
-                "job `{key}` names its runner with an expression; name the image by release"
-            )),
-            Some(_) => {}
-            None => problems.push(format!(
-                "job `{key}` has no plain `runs-on` image name; name the image by release"
-            )),
+    if !pinned_steps(&job["steps"]) {
+        found.push(format!(
+            "{at} must have exactly one step, `{STEP_NAME}`, with `shell: {STEP_SHELL}`, the \
+             `RESULTS` variable and the script pinned in xtask/src/workflow.rs"
+        ));
+    }
+    if let Some(env) = workflow["env"].as_hash() {
+        for name in env.keys() {
+            let name = name.as_str().unwrap_or("");
+            if !(name.starts_with("CARGO_") || name.starts_with("NEXTEST_")) {
+                found.push(format!(
+                    "{MAIN}: the workflow `env` sets `{}`; only `CARGO_*` and `NEXTEST_*` names \
+                     are allowed there, so nothing can change how `{FAN_IN}` runs its shell",
+                    shown(name)
+                ));
+            }
         }
     }
-    Ok(problems)
+    Ok(())
 }
 
-const NONE: [&str; 0] = [];
-
-/// A workflow with jobs `a`, `b` and a fan-in job with the given body.
-fn workflow(fan_in: &str) -> String {
-    format!(
-        "name: CI\non:\n  pull_request:\njobs:\n  a:\n    runs-on: x\n  b:\n    name: bee\n    \
-         runs-on: x\n  done:\n    name: CI OK\n{fan_in}    runs-on: x\n"
-    )
+/// Whether `steps` is exactly the pinned step of the fan-in job.
+fn pinned_steps(steps: &Yaml) -> bool {
+    let Some([step]) = steps.as_vec().map(Vec::as_slice) else {
+        return false;
+    };
+    let Some(table) = step.as_hash() else {
+        return false;
+    };
+    let env = step["env"].as_hash();
+    table.len() == 4
+        && step["name"].as_str() == Some(STEP_NAME)
+        && step["shell"].as_str() == Some(STEP_SHELL)
+        && step["run"].as_str() == Some(STEP_RUN)
+        && env.is_some_and(|env| env.len() == 1)
+        && step["env"][STEP_ENV.0].as_str() == Some(STEP_ENV.1)
 }
 
-#[test]
-fn the_workflow_of_this_repository_waits_for_every_job() {
-    let path = crate::tree::fixture::workspace_root().join(WORKFLOW);
-    let text = std::fs::read_to_string(path).expect("read the workflow");
-    assert_eq!(fan_in_problems(&text).unwrap(), NONE);
-    assert_eq!(runner_problems(&text).unwrap(), NONE);
+/// The workflow files and composite actions of the repository at `root`.
+fn repository_files(root: &Path) -> (Vec<File>, Vec<File>) {
+    let read = |path: &str| {
+        let text = std::fs::read_to_string(root.join(path)).expect("read a workflow file");
+        (path.to_owned(), text)
+    };
+    let mut workflows: Vec<File> = std::fs::read_dir(root.join(WORKFLOWS))
+        .expect("list the workflows")
+        .map(|entry| {
+            let name = entry
+                .expect("an entry")
+                .file_name()
+                .into_string()
+                .expect("UTF-8");
+            format!("{WORKFLOWS}/{name}")
+        })
+        .filter(|path| path.ends_with(".yml") || path.ends_with(".yaml"))
+        .map(|path| read(&path))
+        .collect();
+    workflows.sort();
+    let actions = crate::tree::fixture::this_repository()
+        .files()
+        .iter()
+        .filter(|path| {
+            let name = crate::tree::file_name(path);
+            name == "action.yml" || name == "action.yaml"
+        })
+        .map(|path| read(path))
+        .collect();
+    (workflows, actions)
 }
 
-#[test]
-fn a_fan_in_job_that_needs_every_other_job_passes() {
-    let text = workflow("    if: ${{ always() }}\n    needs: [a, b]\n");
-    assert_eq!(fan_in_problems(&text).unwrap(), NONE);
-    let text = workflow("    if: always()\n    needs:\n      - b\n      - a\n");
-    assert_eq!(fan_in_problems(&text).unwrap(), NONE);
-}
-
-#[test]
-fn a_job_left_out_of_needs_fails() {
-    let text = workflow("    if: ${{ always() }}\n    needs: [a]\n");
-    assert_eq!(
-        fan_in_problems(&text).unwrap(),
-        ["job `b` is not in the `needs` of `CI OK`, so its failure would not block a merge"]
-    );
-    let text = workflow("    if: ${{ always() }}\n    needs: b\n");
-    assert_eq!(
-        fan_in_problems(&text).unwrap(),
-        ["job `a` is not in the `needs` of `CI OK`, so its failure would not block a merge"]
-    );
-    let text = workflow("    if: ${{ always() }}\n");
-    assert_eq!(fan_in_problems(&text).unwrap().len(), 2);
-}
-
-#[test]
-fn a_fan_in_job_that_can_be_skipped_or_names_no_job_fails() {
-    let text = workflow("    needs: [a, b, c]\n");
-    assert_eq!(
-        fan_in_problems(&text).unwrap(),
-        [
-            "`CI OK` needs `c`, which is not a job",
-            "`CI OK` must run with `if: ${{ always() }}`"
-        ]
-    );
-}
-
-#[test]
-fn a_workflow_without_the_fan_in_job_is_an_error() {
-    let text = "jobs:\n  a:\n    runs-on: x\n";
-    assert_eq!(
-        fan_in_problems(text).unwrap_err(),
-        "no job is named `CI OK`"
-    );
-    assert_eq!(
-        fan_in_problems("name: CI\n").unwrap_err(),
-        "the workflow has no `jobs` table"
-    );
-    assert!(
-        fan_in_problems("jobs: [\n")
-            .unwrap_err()
-            .starts_with("the workflow cannot be parsed:")
-    );
-}
-
-#[test]
-fn a_fan_in_condition_other_than_always_fails() {
-    const MUST: &str = "`CI OK` must run with `if: ${{ always() }}`";
-    for condition in [
-        "always() && github.event_name == 'push'",
-        "${{ always() && github.event_name == 'push' }}",
-        "${{ always() }} && false",
-        "!always()",
-        "success() || always()",
-        "${{ failure() }}",
-        "''",
-    ] {
-        let text = workflow(&format!("    if: {condition}\n    needs: [a, b]\n"));
-        assert_eq!(fan_in_problems(&text).unwrap(), [MUST], "{condition}");
-    }
-    // A condition that is not a string at all.
-    let text = workflow("    if: true\n    needs: [a, b]\n");
-    assert_eq!(fan_in_problems(&text).unwrap(), [MUST]);
-    // Surrounding blanks, as a block scalar leaves them, are fine.
-    let text = workflow("    if: |\n      ${{ always() }}\n    needs: [a, b]\n");
-    assert_eq!(fan_in_problems(&text).unwrap(), NONE);
-}
-
-#[test]
-fn runner_images_named_by_release_pass() {
-    let text = "jobs:\n  a:\n    runs-on: ubuntu-24.04\n  b:\n    runs-on: ubuntu-24.04-arm\n";
-    assert_eq!(runner_problems(text).unwrap(), NONE);
-}
-
-#[test]
-fn a_latest_or_hidden_runner_image_fails() {
-    let text = "jobs:\n  a:\n    runs-on: ubuntu-latest\n  b:\n    runs-on: macos-latest-xlarge\n  \
-                c:\n    runs-on: ${{ matrix.os }}\n  d:\n    runs-on: [self-hosted, linux]\n  \
-                e:\n    steps: []\n";
-    assert_eq!(
-        runner_problems(text).unwrap(),
-        [
-            "job `a` runs on `ubuntu-latest`; name the image by release instead",
-            "job `b` runs on `macos-latest-xlarge`; name the image by release instead",
-            "job `c` names its runner with an expression; name the image by release",
-            "job `d` has no plain `runs-on` image name; name the image by release",
-            "job `e` has no plain `runs-on` image name; name the image by release",
-        ]
-    );
-}
+#[cfg(test)]
+mod tests;

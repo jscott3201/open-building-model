@@ -50,7 +50,15 @@ impl Target {
 pub fn packages(root: &Path) -> Result<Vec<Package>, String> {
     // Under `cargo xtask`, CARGO is the cargo that started this tool.
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-    let output = Command::new(cargo)
+    let mut command = Command::new(cargo);
+    // As for the cargo commands of the gate: no variable may change what
+    // cargo reports, such as the lockfile it reads.
+    crate::env::set(
+        &mut command,
+        &crate::env::parent(),
+        crate::env::strips_for_tools,
+    );
+    let output = command
         .args([
             "metadata",
             "--no-deps",
@@ -64,7 +72,10 @@ pub fn packages(root: &Path) -> Result<Vec<Package>, String> {
         .map_err(|e| format!("cannot run cargo metadata: {e}"))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("cargo metadata failed: {}", stderr.trim()));
+        return Err(format!(
+            "cargo metadata failed: {}",
+            crate::text::shown(stderr.trim())
+        ));
     }
     let root = root
         .canonicalize()

@@ -127,7 +127,9 @@ jobs:
 
   # The one check to require on `main`. It fails when any job above failed,
   # was cancelled or was skipped. EVERY NEW JOB MUST BE ADDED TO `needs`
-  # BELOW, or its failure will not block a merge.
+  # BELOW, or its failure will not block a merge. A test of xtask
+  # (xtask/src/workflow.rs) pins this job and its step exactly, and refuses
+  # `continue-on-error` anywhere in these files.
   ci-ok:
     name: CI OK
     if: ${{ always() }}
@@ -136,6 +138,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Every job passed
+        shell: bash
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |

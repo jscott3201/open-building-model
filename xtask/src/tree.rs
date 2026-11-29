@@ -8,6 +8,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::text::shown;
+
 /// One thing a check found wrong.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Finding {
@@ -42,8 +44,14 @@ impl Finding {
 impl fmt::Display for Finding {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.line {
-            Some(line) => write!(f, "{}:{}: {}", self.path, line, self.message),
-            None => write!(f, "{}: {}", self.path, self.message),
+            Some(line) => write!(
+                f,
+                "{}:{}: {}",
+                shown(&self.path),
+                line,
+                shown(&self.message)
+            ),
+            None => write!(f, "{}: {}", shown(&self.path), shown(&self.message)),
         }
     }
 }
@@ -129,12 +137,13 @@ impl Tree {
 
     /// The bytes of a file.
     pub fn read_bytes(&self, path: &str) -> Result<Vec<u8>, String> {
-        fs::read(self.root.join(path)).map_err(|e| format!("cannot read {path}: {e}"))
+        fs::read(self.root.join(path)).map_err(|e| format!("cannot read {}: {e}", shown(path)))
     }
 
     /// The text of a file, which must be UTF-8.
     pub fn read(&self, path: &str) -> Result<String, String> {
-        String::from_utf8(self.read_bytes(path)?).map_err(|_| format!("{path} is not UTF-8"))
+        String::from_utf8(self.read_bytes(path)?)
+            .map_err(|_| format!("{} is not UTF-8", shown(path)))
     }
 }
 
@@ -147,7 +156,7 @@ fn git_ls_files(mut git: Command, args: &[&str]) -> Result<Vec<String>, String> 
         .map_err(|e| format!("cannot run git (is it installed?): {e}"))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("git ls-files failed: {}", stderr.trim()));
+        return Err(format!("git ls-files failed: {}", shown(stderr.trim())));
     }
     let listing = String::from_utf8(output.stdout)
         .map_err(|_| "git ls-files printed a path that is not UTF-8".to_owned())?;
@@ -177,7 +186,7 @@ fn regular_files(root: &Path, tracked: &[String]) -> Result<Vec<String>, String>
         Err(format!(
             "tracked but not a regular file (a submodule, or a symlink to a folder), so no \
              check can read it: {}",
-            irregular.join(", ")
+            shown(&irregular.join(", "))
         ))
     }
 }
@@ -205,7 +214,7 @@ pub mod fixture {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::Tree;
-    use crate::repo::git_at;
+    use crate::repo::git_with;
 
     static NEXT: AtomicUsize = AtomicUsize::new(0);
 
@@ -220,21 +229,12 @@ pub mod fixture {
     ///
     /// Inside a git hook, variables such as `GIT_DIR` and `GIT_INDEX_FILE`
     /// point at the repository the hook runs for, and a test that ran
-    /// `git add` with them set would write to that repository's index. So
-    /// every `GIT_*` variable is removed, and the user's global
-    /// configuration is replaced by an empty one.
+    /// `git add` with them set would write to that repository's index. So,
+    /// as for the gate's own git, every `GIT_*` variable is removed and
+    /// neither the system nor the global configuration is read; unlike the
+    /// gate's, not even the global ignore file is carried over.
     pub fn isolated_git(dir: &Path) -> Command {
-        let mut git = git_at(dir);
-        for (name, _) in std::env::vars_os() {
-            if name.to_string_lossy().starts_with("GIT_") {
-                git.env_remove(name);
-            }
-        }
-        git.env(
-            "GIT_CONFIG_GLOBAL",
-            if cfg!(windows) { "NUL" } else { "/dev/null" },
-        );
-        git
+        git_with(dir, &crate::env::parent(), None)
     }
 
     /// A small tree of files to run a check over, in a temporary folder

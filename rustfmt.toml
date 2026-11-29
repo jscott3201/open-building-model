@@ -1,0 +1,4 @@
+# Empty on purpose. rustfmt reads the first rustfmt.toml it finds in the
+# file's folder or any folder above it; this one stops that search here,
+# so a file outside the repository cannot change the formatting. The
+# gate's `tool-config` step keeps it free of settings.

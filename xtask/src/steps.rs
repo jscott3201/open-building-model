@@ -1,9 +1,11 @@
 //! The steps of the gate, in order, and the runner that walks them.
 
+use std::ffi::OsString;
 use std::path::Path;
 use std::process::Command;
 
 use crate::checks;
+use crate::env;
 use crate::repo;
 use crate::tree::{Finding, Tree};
 use crate::vectors;
@@ -41,82 +43,6 @@ pub struct Step {
     /// How to install the cargo subcommand the step needs, told when cargo
     /// itself fails (exit code 101, as for "no such command"); may be empty.
     pub install: &'static str,
-}
-
-/// Environment variables removed from every cargo child, by exact name:
-/// the nextest overrides of the strict profile; every way to hand the
-/// compiler flags or a wrapper, which could switch warnings and lints off;
-/// every way to name another compiler, rustdoc or rustfmt, which could make
-/// a failing step pass; `RUSTC_BOOTSTRAP`, which lets a stable toolchain
-/// accept unstable features and cargo's `-Z` settings; `CLIPPY_CONF_DIR`,
-/// which points clippy at a configuration that can relax its lints;
-/// `CARGO_BUILD_TARGET`, which would lint and test another target than the
-/// one CI checks; `CARGO_BUILD_WARNINGS`, which changes how cargo treats
-/// warnings; and `CARGO_RESOLVER_LOCKFILE_PATH`, which swaps the committed
-/// `Cargo.lock` that `--locked` and cargo-deny read for another file.
-pub const REMOVED_ENV: &[&str] = &[
-    "NEXTEST_RETRIES",
-    "NEXTEST_FLAKY_RESULT",
-    "NEXTEST_NO_TESTS",
-    "NEXTEST_PROFILE",
-    "RUSTFLAGS",
-    "CARGO_ENCODED_RUSTFLAGS",
-    "RUSTDOCFLAGS",
-    "CARGO_ENCODED_RUSTDOCFLAGS",
-    "RUSTC_WRAPPER",
-    "RUSTC_WORKSPACE_WRAPPER",
-    "RUSTC",
-    "RUSTDOC",
-    "RUSTFMT",
-    "RUSTC_BOOTSTRAP",
-    "CLIPPY_CONF_DIR",
-    "CARGO_BUILD_RUSTC",
-    "CARGO_BUILD_RUSTDOC",
-    "CARGO_BUILD_TARGET",
-    "CARGO_BUILD_WARNINGS",
-    "CARGO_RESOLVER_LOCKFILE_PATH",
-];
-
-/// Beginnings that make a variable one to remove: `CARGO_ALIAS_<NAME>`
-/// defines an alias, which replaces an external command such as `deny` or
-/// `nextest`; `CARGO_PROFILE_<NAME>_*` changes a build profile, which can
-/// switch debug assertions and overflow checks off in the tests;
-/// `CARGO_UNSTABLE_*` sets cargo's `-Z` options; and `__CARGO_*` are cargo's
-/// own test hooks, one of which makes a stable cargo act as a nightly one.
-pub const REMOVED_PREFIXES: &[&str] = &[
-    "CARGO_ALIAS_",
-    "CARGO_PROFILE_",
-    "CARGO_UNSTABLE_",
-    "__CARGO_",
-];
-
-/// Endings that make any `CARGO_*` variable one to remove: cargo reads
-/// `CARGO_BUILD_RUSTFLAGS`, `CARGO_TARGET_<TRIPLE>_RUSTFLAGS`,
-/// `CARGO_BUILD_RUSTC_WRAPPER` and their like as configuration;
-/// `CARGO_TARGET_<TRIPLE>_RUNNER` names a program to run tests and doctests
-/// with instead of running them; and `CARGO_TARGET_<TRIPLE>_LINKER` names a
-/// program that writes the test binaries, which could write ones that pass.
-pub const REMOVED_CARGO_ENDINGS: &[&str] = &[
-    "RUSTFLAGS",
-    "RUSTDOCFLAGS",
-    "RUSTC_WRAPPER",
-    "RUSTC_WORKSPACE_WRAPPER",
-    "_RUNNER",
-    "_LINKER",
-];
-
-/// Whether the environment variable `name` could loosen a cargo step. Names
-/// are compared without regard to case, as Windows compares them.
-pub fn loosens(name: &str) -> bool {
-    let name = name.to_ascii_uppercase();
-    REMOVED_ENV.contains(&name.as_str())
-        || REMOVED_PREFIXES
-            .iter()
-            .any(|prefix| name.starts_with(prefix))
-        || (name.starts_with("CARGO_")
-            && REMOVED_CARGO_ENDINGS
-                .iter()
-                .any(|ending| name.ends_with(ending)))
 }
 
 /// A step with no hint and no tool to install.
@@ -206,13 +132,19 @@ pub const STEPS: &[Step] = &[
         Action::Tree(checks::cargo_config::check),
     ),
     step(
+        "tool-config",
+        "clippy and rustfmt run with their defaults: empty `clippy.toml` and `rustfmt.toml` at \
+         the root, no other configuration of either",
+        Action::Tree(checks::tool_config::check),
+    ),
+    step(
         "file-size",
         "no source file over 700 lines",
         Action::Tree(checks::file_size::check),
     ),
     step(
         "vectors",
-        "the committed evidence test vectors are what the generator writes",
+        "the committed evidence test vectors are what the committed generator writes",
         Action::Task(vectors::check, vectors::COMMANDS),
     ),
 ];
@@ -260,29 +192,15 @@ pub fn describe(step: &Step, options: &Options) -> Vec<String> {
     }
 }
 
-/// The cargo child for one command of a step, in `root`, with every
-/// environment variable that [`loosens`] a step taken out: the fixed names,
-/// and whatever in `environment` (the names set for this process) matches
-/// the `CARGO_*` endings.
-pub fn cargo_command(args: &[String], root: &Path, environment: &[String]) -> Command {
+/// The cargo child for one command of a step, in `root`. It gets the
+/// variables of `parent` that [`env::strips_for_tools`] does not remove.
+pub fn cargo_command(args: &[String], root: &Path, parent: &[(OsString, OsString)]) -> Command {
     // Under `cargo xtask`, CARGO is the cargo that started this tool.
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut command = Command::new(cargo);
     command.args(args).current_dir(root);
-    for name in REMOVED_ENV {
-        command.env_remove(name);
-    }
-    for name in environment.iter().filter(|name| loosens(name)) {
-        command.env_remove(name);
-    }
+    env::set(&mut command, parent, env::strips_for_tools);
     command
-}
-
-/// The names of the environment variables set for this process.
-fn environment_names() -> Vec<String> {
-    std::env::vars_os()
-        .map(|(name, _)| name.to_string_lossy().into_owned())
-        .collect()
 }
 
 /// What to say when a cargo command of `step` ended with `code`.
@@ -308,7 +226,7 @@ pub fn execute(step: &Step, options: &Options, root: &Path) -> Result<(), String
         Action::Cargo(commands) => {
             for template in commands {
                 let args = cargo_args(template, options);
-                let status = cargo_command(&args, root, &environment_names())
+                let status = cargo_command(&args, root, &env::parent())
                     .status()
                     .map_err(|e| format!("cannot start cargo: {e}"))?;
                 if !status.success() {
@@ -371,6 +289,86 @@ pub fn run_steps(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tree::fixture::Fixture;
+
+    /// A one-crate workspace with its lockfile, whose code has a warning.
+    fn seed_crate() -> Fixture {
+        Fixture::new()
+            .file(
+                "Cargo.toml",
+                "[package]\nname = \"seed\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n\
+                 [workspace]\n",
+            )
+            .file(
+                "Cargo.lock",
+                "version = 4\n\n[[package]]\nname = \"seed\"\nversion = \"0.0.0\"\n",
+            )
+            .file(
+                "src/lib.rs",
+                "//! A seed.\npub fn f() {\n    let x = 1;\n}\n",
+            )
+    }
+
+    /// Whether `cargo check` passes in `fixture` with `seeded` added to this
+    /// process's environment, started by the gate or, for `gate == false`,
+    /// plainly.
+    fn check_passes(fixture: &Fixture, seeded: &[(&str, &str)], gate: bool) -> bool {
+        let args: Vec<String> = ["check", "--quiet", "--locked", "--offline"]
+            .iter()
+            .map(|arg| (*arg).to_owned())
+            .collect();
+        let mut parent = env::parent();
+        for (name, value) in seeded {
+            parent.push(((*name).into(), (*value).into()));
+        }
+        let mut command = if gate {
+            cargo_command(&args, fixture.root(), &parent)
+        } else {
+            let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+            let mut command = Command::new(cargo);
+            command.args(&args).current_dir(fixture.root());
+            command.envs(parent);
+            command
+        };
+        command
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .expect("start cargo")
+            .success()
+    }
+
+    #[test]
+    fn seeded_cargo_variables_do_not_reach_the_cargo_the_gate_starts() {
+        let fixture = seed_crate();
+        let missing_lock = fixture.root().join("elsewhere/Cargo.lock");
+        let missing_lock = missing_lock.to_string_lossy();
+        let seeds: [&[(&str, &str)]; 4] = [
+            // Would turn the warning in the seed into an error.
+            &[("CARGO_BUILD_WARNINGS", "deny")],
+            // Would build for a target that does not exist.
+            &[("CARGO_BUILD_TARGET", "obm-no-such-target")],
+            // Would make `--locked` read a lockfile that does not exist.
+            &[("CARGO_RESOLVER_LOCKFILE_PATH", &missing_lock)],
+            // Would build a standard library crate that does not exist.
+            &[
+                ("RUSTC_BOOTSTRAP", "1"),
+                ("CARGO_UNSTABLE_BUILD_STD", "obm-no-such-crate"),
+            ],
+        ];
+        assert!(
+            check_passes(&fixture, &[], true),
+            "the seed crate must build"
+        );
+        for seed in seeds {
+            // The seed works on a plain cargo, so the test means something.
+            assert!(
+                !check_passes(&fixture, seed, false),
+                "{seed:?} has no effect"
+            );
+            assert!(check_passes(&fixture, seed, true), "{seed:?} reached cargo");
+        }
+    }
 
     fn names() -> Vec<&'static str> {
         STEPS.iter().map(|step| step.name).collect()
@@ -390,6 +388,7 @@ mod tests {
                 "lints",
                 "lint-allows",
                 "cargo-config",
+                "tool-config",
                 "file-size",
                 "vectors"
             ]
@@ -418,11 +417,15 @@ mod tests {
                 "cargo xtask check lints",
                 "cargo xtask check lint-allows",
                 "cargo xtask check cargo-config",
+                "cargo xtask check tool-config",
                 "cargo xtask check file-size",
-                "python3 -B spec/evidence/generator/gen.py <temporary folder>/vectors",
-                "python3 -B spec/evidence/generator/check_rfc8785.py <temporary folder>/vectors",
-                "compare <temporary folder>/vectors with spec/evidence/vectors, git ls-files and \
-                 git status",
+                "git cat-file --batch: HEAD's spec/evidence/generator into <temporary folder>",
+                "python3 -I -B <temporary folder>/spec/evidence/generator/gen.py <temporary \
+                 folder>/vectors",
+                "python3 -I -B <temporary folder>/spec/evidence/generator/check_rfc8785.py \
+                 <temporary folder>/vectors",
+                "compare <temporary folder>/vectors with HEAD, the index and the working tree of \
+                 spec/evidence/vectors",
             ]
         );
         assert_eq!(
@@ -443,110 +446,6 @@ mod tests {
                     "{command:?}"
                 );
             }
-        }
-    }
-
-    #[test]
-    fn the_environment_cannot_loosen_a_cargo_step() {
-        let set = [
-            "PATH",
-            "CARGO_HOME",
-            "CARGO_INCREMENTAL",
-            "CARGO_BUILD_RUSTFLAGS",
-            "CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS",
-            "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTDOCFLAGS",
-            "CARGO_BUILD_RUSTDOCFLAGS",
-            "CARGO_BUILD_RUSTC_WRAPPER",
-            "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER",
-            "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER",
-            "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER",
-            "CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER",
-            "CARGO_ALIAS_DENY",
-            "CARGO_ALIAS_NEXTEST",
-            "cargo_alias_fmt",
-            "CARGO_PROFILE_TEST_DEBUG_ASSERTIONS",
-            "CARGO_PROFILE_DEV_OVERFLOW_CHECKS",
-            "CARGO_UNSTABLE_BUILD_STD",
-            "__CARGO_TEST_CHANNEL_OVERRIDE_DO_NOT_USE_THIS",
-            "CARGO_BUILD_TARGET",
-            "CARGO_BUILD_WARNINGS",
-            "CARGO_RESOLVER_LOCKFILE_PATH",
-            "RUSTFMT",
-            "RUSTC_BOOTSTRAP",
-            "CLIPPY_CONF_DIR",
-            "CARGO_BUILD_JOBS",
-            "CARGO_TARGET_DIR",
-            "CARGO_TERM_COLOR",
-            "NEXTEST_TEST_THREADS",
-        ];
-        let environment: Vec<String> = set.iter().map(|name| (*name).to_owned()).collect();
-        let command = cargo_command(&["nextest".to_owned()], Path::new("."), &environment);
-        let mut removed: Vec<String> = command
-            .get_envs()
-            .filter(|(_, value)| value.is_none())
-            .map(|(name, _)| name.to_string_lossy().into_owned())
-            .collect();
-        removed.sort();
-        assert_eq!(
-            removed,
-            [
-                "CARGO_ALIAS_DENY",
-                "CARGO_ALIAS_NEXTEST",
-                "CARGO_BUILD_RUSTC",
-                "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER",
-                "CARGO_BUILD_RUSTC_WRAPPER",
-                "CARGO_BUILD_RUSTDOC",
-                "CARGO_BUILD_RUSTDOCFLAGS",
-                "CARGO_BUILD_RUSTFLAGS",
-                "CARGO_BUILD_TARGET",
-                "CARGO_BUILD_WARNINGS",
-                "CARGO_ENCODED_RUSTDOCFLAGS",
-                "CARGO_ENCODED_RUSTFLAGS",
-                "CARGO_PROFILE_DEV_OVERFLOW_CHECKS",
-                "CARGO_PROFILE_TEST_DEBUG_ASSERTIONS",
-                "CARGO_RESOLVER_LOCKFILE_PATH",
-                "CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER",
-                "CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS",
-                "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER",
-                "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER",
-                "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTDOCFLAGS",
-                "CARGO_UNSTABLE_BUILD_STD",
-                "CLIPPY_CONF_DIR",
-                "NEXTEST_FLAKY_RESULT",
-                "NEXTEST_NO_TESTS",
-                "NEXTEST_PROFILE",
-                "NEXTEST_RETRIES",
-                "RUSTC",
-                "RUSTC_BOOTSTRAP",
-                "RUSTC_WORKSPACE_WRAPPER",
-                "RUSTC_WRAPPER",
-                "RUSTDOC",
-                "RUSTDOCFLAGS",
-                "RUSTFLAGS",
-                "RUSTFMT",
-                "__CARGO_TEST_CHANNEL_OVERRIDE_DO_NOT_USE_THIS",
-                "cargo_alias_fmt",
-            ]
-        );
-        for kept in [
-            "PATH",
-            "CARGO_HOME",
-            "CARGO_INCREMENTAL",
-            "CARGO",
-            "RUSTUP_TOOLCHAIN",
-            "CARGO_BUILD_JOBS",
-            "CARGO_BUILD_TARGET_DIR",
-            "CARGO_TARGET_DIR",
-            "CARGO_TERM_COLOR",
-            "CARGO_NET_OFFLINE",
-            "CARGO_HTTP_TIMEOUT",
-            "NEXTEST_TEST_THREADS",
-            "RUST_TEST_THREADS",
-            "TEST_RUNNER",
-            "MY_LINKER",
-            "ALIAS_DENY",
-        ] {
-            assert!(!loosens(kept), "{kept} must stay");
         }
     }
 

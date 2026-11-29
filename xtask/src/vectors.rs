@@ -1,43 +1,59 @@
 //! The `vectors` step: the committed evidence test vectors are exactly what
-//! the generator writes.
+//! the committed generator writes.
 //!
-//! The step never writes, deletes or renames anything in the repository. It
-//! runs the Python generator into a fresh temporary folder outside the
-//! repository, runs the independent RFC 8785 check over that folder, and
-//! then compares it with `spec/evidence/vectors/`:
+//! The step never writes, deletes or renames anything in the repository.
 //!
-//! - the files the generator wrote and the files git tracks there are the
-//!   same set, every one a plain file (mode `100644`, no conflict);
-//! - every tracked file in the working tree holds exactly the bytes the
-//!   generator wrote;
-//! - nothing there differs from the last commit (`git status`, staged or
-//!   not), and the working tree holds no untracked file there that git does
-//!   not ignore. Ignored files, such as `.DS_Store`, are left alone.
+//! 1. It checks that the repository root is the top of its git checkout,
+//!    that it has a commit, and that `spec/evidence/vectors` and the folders
+//!    above it are real folders, not symlinks.
+//! 2. It copies the last commit's `spec/evidence/generator/` out of git's
+//!    object store into a fresh temporary folder outside the repository and
+//!    runs that copy with `python3 -I -B`, without any `PYTHON*` variable,
+//!    in a second temporary folder: neither an edit in the working tree, nor
+//!    a stray module beside the scripts, nor `PYTHONPATH` changes what runs.
+//!    A generator folder in the working tree that differs from the commit
+//!    fails the step first, so that nobody believes their edit was checked.
+//! 3. It hashes every generated file as git would store it, unchanged
+//!    (`git hash-object --no-filters`), and fails unless the last commit
+//!    (`git ls-tree HEAD`), the index (`git ls-files --stage`) and the
+//!    working tree hold exactly those files under `spec/evidence/vectors/`:
+//!    the same set, the same object ids, every one a plain `100644` file,
+//!    the same bytes on disk, and no untracked file that git does not
+//!    ignore. The committed bytes are compared themselves, so neither
+//!    `assume-unchanged`, `skip-worktree`, a clean filter nor stale stat
+//!    data can hide a difference. Ignored files there, such as `.DS_Store`,
+//!    are left alone.
 //!
-//! The vectors folder and the folders above it must be real folders, not
-//! symlinks, and the repository root must be the top of its git checkout.
 //! The temporary folder is removed when the step ends, pass or fail; only a
 //! process killed by a signal can leave it behind, in the system's
 //! temporary folder.
 //!
-//! What it cannot prevent: the generator is a program, and one that writes
-//! outside the folder it is given could change files anywhere. Python runs
-//! in a second temporary folder, so a relative path lands there, and a
-//! change it made under `spec/evidence/vectors/` is caught by the
-//! comparison, which runs after it; a change elsewhere is not.
+//! What it cannot prevent: the committed generator is a program, and one
+//! that writes outside the folder it is given could change files anywhere.
+//! A relative path lands in the temporary folder, and a change under
+//! `spec/evidence/vectors/` is caught by the comparison, which runs after
+//! it; a change elsewhere is not.
 
-use std::collections::{BTreeMap, BTreeSet};
+mod git;
+
+use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::fs;
-use std::io::{ErrorKind, Write};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::env;
 use crate::repo::git_at;
+use crate::text::shown;
 
 /// The Python interpreter the step runs.
 const PYTHON: &str = "python3";
+
+/// The generator folder, from the repository root.
+const GENERATOR_DIR: &str = "spec/evidence/generator";
 
 /// The generator script, from the repository root.
 const GENERATOR: &str = "spec/evidence/generator/gen.py";
@@ -53,30 +69,66 @@ const SHOWN: usize = 20;
 
 /// The commands of the step, for messages.
 pub const COMMANDS: &[&str] = &[
-    "python3 -B spec/evidence/generator/gen.py <temporary folder>/vectors",
-    "python3 -B spec/evidence/generator/check_rfc8785.py <temporary folder>/vectors",
-    "compare <temporary folder>/vectors with spec/evidence/vectors, git ls-files and git status",
+    "git cat-file --batch: HEAD's spec/evidence/generator into <temporary folder>",
+    "python3 -I -B <temporary folder>/spec/evidence/generator/gen.py <temporary folder>/vectors",
+    "python3 -I -B <temporary folder>/spec/evidence/generator/check_rfc8785.py \
+     <temporary folder>/vectors",
+    "compare <temporary folder>/vectors with HEAD, the index and the working tree of \
+     spec/evidence/vectors",
 ];
 
 /// Runs the step in the repository at `root`.
 pub fn check(root: &Path) -> Result<(), String> {
-    run(root, PYTHON, &std::env::temp_dir(), &|| git_at(root))
+    run(
+        root,
+        PYTHON,
+        &std::env::temp_dir(),
+        &|| git_at(root),
+        &env::parent(),
+    )
 }
 
-/// Runs the step with the given interpreter, parent of the temporary folder
-/// and `git` command maker.
-fn run(root: &Path, python: &str, temp: &Path, git: &dyn Fn() -> Command) -> Result<(), String> {
-    let root = fs::canonicalize(root)
-        .map_err(|error| format!("cannot resolve `{}`: {error}", root.display()))?;
+/// Runs the step with the given interpreter, parent of the temporary
+/// folder, `git` command maker and parent environment for Python.
+fn run(
+    root: &Path,
+    python: &str,
+    temp: &Path,
+    git: &dyn Fn() -> Command,
+    parent: &[(OsString, OsString)],
+) -> Result<(), String> {
+    let root = fs::canonicalize(root).map_err(|error| {
+        format!(
+            "cannot resolve `{}`: {error}",
+            shown(&root.display().to_string())
+        )
+    })?;
     is_top_of_checkout(&root, git)?;
+    if !git::has_head(git)? {
+        return Err("the repository has no commit yet, so there is nothing to compare with".into());
+    }
     plain_folders(&root)?;
     let scratch = Scratch::new(temp, &root)?;
+    let source = scratch.path().join("source");
+    let generator = committed_generator(&root, git)?;
+    for (path, bytes) in &generator {
+        let file = source.join(path);
+        let folder = file.parent().ok_or("a generator file has no folder")?;
+        fs::create_dir_all(folder)
+            .and_then(|()| fs::write(&file, bytes))
+            .map_err(|error| format!("cannot copy the generator: {error}"))?;
+    }
     let out = scratch.path().join("vectors");
     let work = scratch.path().join("work");
-    fs::create_dir(&work)
-        .map_err(|error| format!("cannot create `{}`: {error}", work.display()))?;
-    run_script(&root, &work, python, GENERATOR, &out)?;
-    run_script(&root, &work, python, CHECKER, &out)?;
+    fs::create_dir(&work).map_err(|error| format!("cannot create a temporary folder: {error}"))?;
+    let python = Python {
+        program: python,
+        source: &source,
+        work: &work,
+        parent,
+    };
+    python.run(GENERATOR, &out)?;
+    python.run(CHECKER, &out)?;
     let generated = generated_files(&out)?;
     let problems = compare(&root, &generated, git)?;
     drop(scratch);
@@ -89,9 +141,8 @@ fn run(root: &Path, python: &str, temp: &Path, git: &dyn Fn() -> Command) -> Res
 /// Fails unless git's top folder for `root` is `root` itself: from inside
 /// another repository, git would compare with the wrong one.
 fn is_top_of_checkout(root: &Path, git: &dyn Fn() -> Command) -> Result<(), String> {
-    let top = git_output(git(), &["rev-parse", "--show-toplevel"])?;
-    let top = String::from_utf8_lossy(&top);
-    let top = Path::new(top.trim_end_matches(['\n', '\r']));
+    let top = git::top_folder(git)?;
+    let top = Path::new(&top);
     let top = fs::canonicalize(top).unwrap_or_else(|_| top.to_path_buf());
     if top == root {
         return Ok(());
@@ -99,8 +150,8 @@ fn is_top_of_checkout(root: &Path, git: &dyn Fn() -> Command) -> Result<(), Stri
     Err(format!(
         "`{}` is not the top folder of its git checkout (git's is `{}`), so git cannot say \
          what is committed under `{VECTORS}/`; run the step in a checkout of this repository",
-        root.display(),
-        top.display()
+        shown(&root.display().to_string()),
+        shown(&top.display().to_string())
     ))
 }
 
@@ -108,27 +159,95 @@ fn is_top_of_checkout(root: &Path, git: &dyn Fn() -> Command) -> Result<(), Stri
 /// folder. A missing vectors folder is left to the comparison.
 fn plain_folders(root: &Path) -> Result<(), String> {
     let mut path = root.to_path_buf();
-    let mut shown = String::new();
+    let mut so_far = String::new();
     for part in VECTORS.split('/') {
         path.push(part);
-        if !shown.is_empty() {
-            shown.push('/');
+        if !so_far.is_empty() {
+            so_far.push('/');
         }
-        shown.push_str(part);
+        so_far.push_str(part);
         match fs::symlink_metadata(&path) {
             Ok(meta) if meta.file_type().is_symlink() => {
                 return Err(format!(
-                    "`{shown}` is a symlink; the vectors must be compared where git tracks them, \
+                    "`{so_far}` is a symlink; the vectors must be compared where git tracks them, \
                      so it must be a real folder"
                 ));
             }
-            Ok(meta) if !meta.is_dir() => return Err(format!("`{shown}` is not a folder")),
+            Ok(meta) if !meta.is_dir() => return Err(format!("`{so_far}` is not a folder")),
             Ok(_) => {}
-            Err(error) if error.kind() == ErrorKind::NotFound && shown == VECTORS => {}
-            Err(error) => return Err(format!("cannot read `{shown}`: {error}")),
+            Err(error) if error.kind() == ErrorKind::NotFound && so_far == VECTORS => {}
+            Err(error) => return Err(format!("cannot read `{so_far}`: {error}")),
         }
     }
     Ok(())
+}
+
+/// The last commit's generator folder, path by path, after checking that
+/// the working tree holds exactly the same: the step runs the committed
+/// copy, and an edit that would not be run must not pass unnoticed.
+fn committed_generator(
+    root: &Path,
+    git: &dyn Fn() -> Command,
+) -> Result<BTreeMap<String, Vec<u8>>, String> {
+    let committed = git::head_tree(git, GENERATOR_DIR)?;
+    if !committed.contains_key(GENERATOR) || !committed.contains_key(CHECKER) {
+        return Err(format!(
+            "the last commit has no `{GENERATOR}` or no `{CHECKER}`"
+        ));
+    }
+    let mut problems: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut note = |path: &str, reason: &str| {
+        problems
+            .entry(path.to_owned())
+            .or_default()
+            .push(reason.to_owned());
+    };
+    for (path, entry) in &committed {
+        if entry.kind != "blob" || !matches!(entry.mode.as_str(), "100644" | "100755") {
+            note(path, "is not a plain file in the last commit");
+        }
+    }
+    let ids: Vec<&str> = committed.values().map(|entry| entry.id.as_str()).collect();
+    let bytes = git::blobs(git, &ids)?;
+    let files: BTreeMap<String, Vec<u8>> = committed.keys().cloned().zip(bytes).collect();
+    let index = git::index(git, GENERATOR_DIR)?;
+    for (path, staged) in &index {
+        match committed.get(path) {
+            None => note(path, "is staged but not committed"),
+            Some(entry)
+                if staged
+                    .iter()
+                    .any(|s| s.id != entry.id || s.mode != entry.mode) =>
+            {
+                note(path, "has staged changes that are not committed");
+            }
+            Some(_) => {}
+        }
+    }
+    for (path, bytes) in &files {
+        if !index.contains_key(path) {
+            note(path, "is removed from the index, and that is not committed");
+        }
+        match read_plain(root, path) {
+            Ok(Some(found)) if found == *bytes => {}
+            Ok(Some(_)) => note(path, "differs from the last commit"),
+            Ok(None) => note(path, "is missing from the working tree"),
+            Err(reason) => note(path, &reason),
+        }
+    }
+    for path in git::untracked(git, GENERATOR_DIR)? {
+        note(&path, "is not committed");
+    }
+    if problems.is_empty() {
+        return Ok(files);
+    }
+    let mut text = String::from(
+        "the generator in the working tree differs from the last commit. The step runs the \
+         committed generator, so a change here would not be what is checked; commit it (or \
+         undo it) and run the step again:",
+    );
+    list(&mut text, &problems);
+    Err(text)
 }
 
 /// A fresh temporary folder outside the repository, removed when dropped.
@@ -143,14 +262,14 @@ impl Scratch {
         let parent = fs::canonicalize(temp).map_err(|error| {
             format!(
                 "cannot use the temporary folder `{}`: {error}",
-                temp.display()
+                shown(&temp.display().to_string())
             )
         })?;
         if parent.starts_with(root) {
             return Err(format!(
                 "the temporary folder `{}` is inside the repository; the step writes nothing \
                  there, so point TMPDIR (TEMP on Windows) at a folder outside it",
-                parent.display()
+                shown(&parent.display().to_string())
             ));
         }
         let nanos = SystemTime::now()
@@ -166,14 +285,14 @@ impl Scratch {
                 Ok(()) => return Ok(Self { path }),
                 Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
                 Err(error) => {
-                    return Err(format!("cannot create `{}`: {error}", path.display()));
+                    return Err(format!(
+                        "cannot create `{}`: {error}",
+                        shown(&path.display().to_string())
+                    ));
                 }
             }
         }
-        Err(format!(
-            "cannot create a new folder in `{}`",
-            parent.display()
-        ))
+        Err("cannot create a new temporary folder".to_owned())
     }
 
     fn path(&self) -> &Path {
@@ -186,38 +305,50 @@ impl Drop for Scratch {
         if let Err(error) = fs::remove_dir_all(&self.path) {
             eprintln!(
                 "warning: cannot remove the temporary folder `{}`: {error}",
-                self.path.display()
+                shown(&self.path.display().to_string())
             );
         }
     }
 }
 
-/// Runs one of the scripts over `out`, in `work`, without writing compiled
-/// Python files.
-fn run_script(
-    root: &Path,
-    work: &Path,
-    python: &str,
-    script: &str,
-    out: &Path,
-) -> Result<(), String> {
-    let status = Command::new(python)
-        .arg("-B")
-        .arg(root.join(script))
-        .arg(out)
-        .current_dir(work)
-        .status()
-        .map_err(|error| start_failure(python, &error))?;
-    if status.success() {
-        return Ok(());
+/// How the step runs the committed scripts.
+struct Python<'a> {
+    /// The interpreter.
+    program: &'a str,
+    /// The folder the committed generator was copied into.
+    source: &'a Path,
+    /// The folder Python runs in.
+    work: &'a Path,
+    /// The environment the step was started with.
+    parent: &'a [(OsString, OsString)],
+}
+
+impl Python<'_> {
+    /// Runs the committed copy of `script` over `out`: isolated from the
+    /// environment and the user's site packages (`-I`), without writing
+    /// compiled files (`-B`), and without any `PYTHON*` variable.
+    fn run(&self, script: &str, out: &Path) -> Result<(), String> {
+        let mut command = Command::new(self.program);
+        env::set(&mut command, self.parent, env::strips_for_python);
+        let status = command
+            .args(["-I", "-B"])
+            .arg(self.source.join(script))
+            .arg(out)
+            .current_dir(self.work)
+            .status()
+            .map_err(|error| start_failure(self.program, &error))?;
+        if status.success() {
+            return Ok(());
+        }
+        let code = status
+            .code()
+            .map_or("a signal".to_owned(), |code| format!("exit code {code}"));
+        Err(format!(
+            "`{} -I -B <temporary folder>/{script} <temporary folder>/vectors` ended with \
+             {code}; nothing in the repository was changed",
+            self.program
+        ))
     }
-    let code = status
-        .code()
-        .map_or("a signal".to_owned(), |code| format!("exit code {code}"));
-    Err(format!(
-        "`{python} -B {script} <temporary folder>/vectors` ended with {code}; nothing in the \
-         repository was changed"
-    ))
 }
 
 /// Why the interpreter could not be started, with an install hint when it
@@ -230,17 +361,27 @@ fn start_failure(python: &str, error: &std::io::Error) -> String {
     }
 }
 
-/// The files the generator wrote under `out`, as `/`-separated paths from
-/// the repository root, with their bytes.
-fn generated_files(out: &Path) -> Result<BTreeMap<String, Vec<u8>>, String> {
-    fn walk(dir: &Path, prefix: &str, files: &mut BTreeMap<String, Vec<u8>>) -> Result<(), String> {
+/// The files the generator wrote under `out`, by `/`-separated path from
+/// the repository root, with their bytes and where they are.
+fn generated_files(out: &Path) -> Result<BTreeMap<String, (Vec<u8>, PathBuf)>, String> {
+    type Files = BTreeMap<String, (Vec<u8>, PathBuf)>;
+    fn walk(dir: &Path, prefix: &str, files: &mut Files) -> Result<(), String> {
         let entries = fs::read_dir(dir).map_err(|error| format!("cannot list output: {error}"))?;
         for entry in entries {
             let entry = entry.map_err(|error| format!("cannot list output: {error}"))?;
             let name = entry.file_name().into_string().map_err(|name| {
-                format!("the generator wrote a file name that is not UTF-8: {name:?}")
+                format!(
+                    "the generator wrote a file name that is not UTF-8: {}",
+                    shown(&name.to_string_lossy())
+                )
             })?;
             let path = format!("{prefix}/{name}");
+            if shown(&name) != name {
+                return Err(format!(
+                    "the generator wrote `{}`, a name with a control or invisible character",
+                    shown(&path)
+                ));
+            }
             let kind = entry
                 .file_type()
                 .map_err(|error| format!("cannot read `{path}`: {error}"))?;
@@ -249,7 +390,7 @@ fn generated_files(out: &Path) -> Result<BTreeMap<String, Vec<u8>>, String> {
             } else if kind.is_file() {
                 let bytes = fs::read(entry.path())
                     .map_err(|error| format!("cannot read `{path}`: {error}"))?;
-                files.insert(path, bytes);
+                files.insert(path, (bytes, entry.path()));
             } else {
                 return Err(format!(
                     "the generator wrote `{path}`, which is not a plain file or folder"
@@ -273,78 +414,75 @@ fn generated_files(out: &Path) -> Result<BTreeMap<String, Vec<u8>>, String> {
     Ok(files)
 }
 
-/// Every difference between the generated files and the repository, as
-/// path and reasons, sorted by path.
+/// Every difference between the generated files and the commit, the index
+/// and the working tree, as path and reasons, sorted by path.
 fn compare(
     root: &Path,
-    generated: &BTreeMap<String, Vec<u8>>,
+    generated: &BTreeMap<String, (Vec<u8>, PathBuf)>,
     git: &dyn Fn() -> Command,
 ) -> Result<BTreeMap<String, Vec<String>>, String> {
+    let locations: Vec<PathBuf> = generated.values().map(|(_, at)| at.clone()).collect();
+    let ids: BTreeMap<&String, String> =
+        generated.keys().zip(git::hash(git, &locations)?).collect();
+    let committed = git::head_tree(git, VECTORS)?;
+    let index = git::index(git, VECTORS)?;
+    let untracked = git::untracked(git, VECTORS)?;
+    let hidden = git::hidden(git, VECTORS)?;
+    let new: Vec<&String> = generated
+        .keys()
+        .filter(|path| !committed.contains_key(*path))
+        .collect();
+    let ignored = git::ignored(git, &new)?;
     let mut problems: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut note = |path: &str, reason: String| {
         problems.entry(path.to_owned()).or_default().push(reason);
     };
-    // `<mode> <object> <stage>\t<path>`, one per index entry.
-    let staged = nul_split(&git_output(
-        git(),
-        &["ls-files", "-z", "--stage", "--", VECTORS],
-    )?)?;
-    let mut tracked = BTreeSet::new();
-    for entry in &staged {
-        let (info, path) = entry
-            .split_once('\t')
-            .ok_or_else(|| format!("git ls-files printed `{entry}`"))?;
-        let fields: Vec<&str> = info.split(' ').collect();
-        match fields[..] {
-            ["100644", _, "0"] => {}
-            [_, _, stage] if stage != "0" => note(path, "has an unresolved merge conflict".into()),
-            ["120000", ..] => note(path, "is tracked as a symlink, not a file".into()),
-            ["160000", ..] => note(path, "is tracked as a submodule, not a file".into()),
-            [mode, _, _] => note(
+    for (path, entry) in &committed {
+        match (entry.kind.as_str(), entry.mode.as_str()) {
+            ("blob", "100644") => {}
+            ("blob", "120000") => note(path, "is committed as a symlink, not a file".into()),
+            ("commit", _) => note(path, "is committed as a submodule, not a file".into()),
+            (_, mode) => note(
                 path,
-                format!("is tracked with mode {mode}; vectors are plain files (100644)"),
+                format!("is committed with mode {mode}; vectors are plain files (100644)"),
             ),
-            _ => return Err(format!("git ls-files printed `{entry}`")),
         }
-        tracked.insert(path.to_owned());
+        match ids.get(path) {
+            None => note(
+                path,
+                "is committed, but the generator does not write it".into(),
+            ),
+            Some(id) if *id != entry.id => note(
+                path,
+                "the committed bytes differ from what the generator writes".into(),
+            ),
+            Some(_) => {}
+        }
+        if !index.contains_key(path) {
+            note(
+                path,
+                "is removed from the index, and that is not committed".into(),
+            );
+        }
     }
-    let untracked: BTreeSet<String> = nul_split(&git_output(
-        git(),
-        &[
-            "ls-files",
-            "-z",
-            "--others",
-            "--exclude-standard",
-            "--",
-            VECTORS,
-        ],
-    )?)?
-    .into_iter()
-    .collect();
-    let status = git_output(
-        git(),
-        &[
-            "--no-optional-locks",
-            "status",
-            "--porcelain=v2",
-            "-z",
-            "--untracked-files=no",
-            "--",
-            VECTORS,
-        ],
-    )?;
-    for (path, reason) in status_entries(&status)? {
-        note(&path, reason);
+    for (path, staged) in &index {
+        if staged.iter().any(|entry| entry.stage != "0") {
+            note(path, "has an unresolved merge conflict".into());
+        }
+        match committed.get(path) {
+            None => note(path, "is staged but not committed".into()),
+            Some(entry)
+                if staged
+                    .iter()
+                    .any(|s| s.id != entry.id || s.mode != entry.mode) =>
+            {
+                note(path, "has staged changes that are not committed".into());
+            }
+            Some(_) => {}
+        }
     }
-    for path in &untracked {
-        note(path, "is in the working tree but not committed".into());
-    }
-    let ignored = ignored(
-        git,
-        generated.keys().filter(|path| !tracked.contains(*path)),
-    )?;
-    for (path, bytes) in generated {
-        if !tracked.contains(path) {
+    for (path, (bytes, _)) in generated {
+        if !committed.contains_key(path) {
             let because = if ignored.contains(path) {
                 " (git ignores this name)"
             } else {
@@ -352,22 +490,30 @@ fn compare(
             };
             note(
                 path,
-                format!("is written by the generator but not tracked by git{because}"),
+                format!("is written by the generator but not committed{because}"),
             );
-            continue;
         }
         match read_plain(root, path) {
             Ok(Some(found)) if found == *bytes => {}
-            Ok(Some(_)) => note(path, "differs from what the generator writes".into()),
+            Ok(Some(_)) => note(
+                path,
+                "the working-tree file differs from what the generator writes".into(),
+            ),
             Ok(None) => note(path, "is missing from the working tree".into()),
             Err(reason) => note(path, reason),
         }
     }
-    for path in tracked.difference(&generated.keys().cloned().collect()) {
-        note(
-            path,
-            "is tracked, but the generator does not write it".into(),
-        );
+    for path in &untracked {
+        note(path, "is in the working tree but not committed".into());
+    }
+    // Only an explanation: why git itself may not have shown the change.
+    for (path, mark) in &hidden {
+        if let Some(reasons) = problems.get_mut(path) {
+            reasons.push(format!(
+                "the index marks it {mark}, which hides working-tree changes from git; \
+                 `git update-index --no-{mark} -- <path>` clears that"
+            ));
+        }
     }
     Ok(problems)
 }
@@ -387,7 +533,7 @@ fn read_plain(root: &Path, path: &str) -> Result<Option<Vec<u8>>, String> {
                 } else {
                     format!(
                         "is reached through a symlink, `{}`",
-                        parts[..=index].join("/")
+                        shown(&parts[..=index].join("/"))
                     )
                 });
             }
@@ -404,137 +550,23 @@ fn read_plain(root: &Path, path: &str) -> Result<Option<Vec<u8>>, String> {
         .map_err(|error| format!("cannot be read: {error}"))
 }
 
-/// The paths among `paths` that git's ignore rules match.
-fn ignored<'a>(
-    git: &dyn Fn() -> Command,
-    paths: impl Iterator<Item = &'a String>,
-) -> Result<BTreeSet<String>, String> {
-    let paths: Vec<&String> = paths.collect();
-    if paths.is_empty() {
-        return Ok(BTreeSet::new());
-    }
-    let mut input = Vec::new();
-    for path in paths {
-        input.extend_from_slice(path.as_bytes());
-        input.push(0);
-    }
-    let mut child = git()
-        .args(["check-ignore", "--no-index", "-z", "--stdin"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| format!("cannot run git (is it installed?): {error}"))?;
-    // Written from a second thread while this one reads, so that neither
-    // side can block on a full pipe.
-    let stdin = child.stdin.take();
-    let (written, output) = std::thread::scope(|scope| {
-        let writer = scope.spawn(move || stdin.map(|mut stdin| stdin.write_all(&input)));
-        let output = child.wait_with_output();
-        (writer.join(), output)
-    });
-    let output = output.map_err(|error| format!("git check-ignore failed: {error}"))?;
-    match written {
-        Ok(Some(Err(error))) => {
-            return Err(format!("cannot write to git check-ignore: {error}"));
-        }
-        Err(_) => return Err("the thread writing to git check-ignore panicked".to_owned()),
-        Ok(_) => {}
-    }
-    // Exit code 1: none of them is ignored.
-    if !output.status.success() && output.status.code() != Some(1) {
-        return Err(format!(
-            "git check-ignore failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
-    }
-    Ok(nul_split(&output.stdout)?.into_iter().collect())
-}
-
-/// The entries of `git status --porcelain=v2 -z`, each as path and reason.
-fn status_entries(output: &[u8]) -> Result<Vec<(String, String)>, String> {
-    let fields = nul_split(output)?;
-    let mut entries = Vec::new();
-    let mut fields = fields.iter();
-    while let Some(entry) = fields.next() {
-        // The path is the last field and may hold spaces.
-        let (kind, rest) = entry.split_once(' ').unwrap_or((entry.as_str(), ""));
-        let count = match kind {
-            "1" => 8,
-            "2" => 9,
-            _ => 10,
-        };
-        let parts: Vec<&str> = rest.splitn(count, ' ').collect();
-        let (state, path) = match kind {
-            // `1 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <path>`
-            "1" if parts.len() == 8 => (parts[0], parts[7]),
-            // `2 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <X><score> <path>`, then
-            // the original path as a field of its own.
-            "2" if parts.len() == 9 => {
-                fields.next();
-                (parts[0], parts[8])
-            }
-            "u" if parts.len() == 10 => {
-                entries.push((
-                    parts[9].to_owned(),
-                    "has an unresolved merge conflict".into(),
-                ));
-                continue;
-            }
-            _ => return Err(format!("git status printed `{entry}`")),
-        };
-        let reason = match state.as_bytes() {
-            [_, b'D'] | [b'D', _] => "is deleted, and the deletion is not committed",
-            [b'A', _] => "is added but not committed",
-            [b'R', _] => "is renamed but not committed",
-            [_, b'T'] | [b'T', _] => "changed its type, and that is not committed",
-            [b'.', _] => "has changes in the working tree that are not committed",
-            _ => "has staged changes that are not committed",
-        };
-        entries.push((path.to_owned(), reason.to_owned()));
-    }
-    Ok(entries)
-}
-
-/// The NUL-separated, non-empty parts of `bytes`, which must be UTF-8.
-fn nul_split(bytes: &[u8]) -> Result<Vec<String>, String> {
-    let text = std::str::from_utf8(bytes)
-        .map_err(|_| "git printed a path that is not UTF-8".to_owned())?;
-    Ok(text
-        .split('\0')
-        .filter(|part| !part.is_empty())
-        .map(str::to_owned)
-        .collect())
-}
-
-/// What a `git` command prints, or why it failed.
-fn git_output(mut git: Command, args: &[&str]) -> Result<Vec<u8>, String> {
-    let output = git
-        .args(args)
-        .output()
-        .map_err(|error| format!("cannot run git (is it installed?): {error}"))?;
-    if !output.status.success() {
-        let name = args.iter().find(|arg| !arg.starts_with('-')).unwrap_or(&"");
-        return Err(format!(
-            "git {name} failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
-    }
-    Ok(output.stdout)
-}
-
-/// The failure text for `problems`, listing at most [`SHOWN`] paths.
-fn failure(problems: &BTreeMap<String, Vec<String>>) -> String {
-    let mut text = format!(
-        "{} path(s) under `{VECTORS}/` do not match what the generator writes:",
-        problems.len()
-    );
+/// Appends `problems` to `text`, one path a line, at most [`SHOWN`] of them.
+fn list(text: &mut String, problems: &BTreeMap<String, Vec<String>>) {
     for (path, reasons) in problems.iter().take(SHOWN) {
-        text.push_str(&format!("\n  {path}: {}", reasons.join("; ")));
+        text.push_str(&format!("\n  {}: {}", shown(path), reasons.join("; ")));
     }
     if problems.len() > SHOWN {
         text.push_str(&format!("\n  ... and {} more", problems.len() - SHOWN));
     }
+}
+
+/// The failure text for `problems`.
+fn failure(problems: &BTreeMap<String, Vec<String>>) -> String {
+    let mut text = format!(
+        "{} path(s) under `{VECTORS}/` do not match what the committed generator writes:",
+        problems.len()
+    );
+    list(&mut text, problems);
     text.push_str(&format!(
         "\nnothing in the repository was changed. To update the committed vectors, run \
          `{PYTHON} -B {GENERATOR} {VECTORS}` from the repository root, delete any file listed \
@@ -545,3 +577,6 @@ fn failure(problems: &BTreeMap<String, Vec<String>>) -> String {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod bypass_tests;

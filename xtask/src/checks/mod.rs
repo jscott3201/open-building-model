@@ -9,3 +9,4 @@ pub mod cargo_config;
 pub mod file_size;
 pub mod lint_allows;
 pub mod lints;
+pub mod tool_config;

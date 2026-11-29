@@ -4,20 +4,20 @@
 use std::collections::BTreeMap;
 
 use super::*;
-use crate::tree::fixture::{Fixture, isolated_git};
+pub(super) use crate::tree::fixture::{Fixture, isolated_git};
 
 /// A generator that writes one vector, `{}`.
-const WRITES_ONE: &str = "import os, sys\nout = sys.argv[1]\n\
-                          os.makedirs(out, exist_ok=True)\n\
-                          open(os.path.join(out, 'a.json'), 'w').write('{}')\n";
-const PASSES: &str = "import sys\nsys.exit(0)\n";
+pub(super) const WRITES_ONE: &str = "import os, sys\nout = sys.argv[1]\n\
+                                     os.makedirs(out, exist_ok=True)\n\
+                                     open(os.path.join(out, 'a.json'), 'w').write('{}')\n";
+pub(super) const PASSES: &str = "import sys\nsys.exit(0)\n";
 const UPDATE: &str = "nothing in the repository was changed. To update the committed vectors, \
                       run `python3 -B spec/evidence/generator/gen.py spec/evidence/vectors` from \
                       the repository root, delete any file listed as not written by the \
                       generator, and commit the folder";
 
 /// The two scripts and one vector, not yet under git.
-fn files(generator: &str, checker: &str, vector: &str) -> Fixture {
+pub(super) fn files(generator: &str, checker: &str, vector: &str) -> Fixture {
     Fixture::new()
         .file("README.md", "a fixture\n")
         .file(GENERATOR, generator)
@@ -26,11 +26,18 @@ fn files(generator: &str, checker: &str, vector: &str) -> Fixture {
 }
 
 /// Commits everything in the fixture.
-fn commit(fixture: Fixture) -> Fixture {
+pub(super) fn commit(fixture: Fixture) -> Fixture {
     fixture.git(&["init", "--quiet"]);
     fixture.git(&["add", "."]);
-    // Without these, a new git can start maintenance in the background
-    // after the commit, which writes into `.git` while a test compares it.
+    commit_staged(&fixture);
+    fixture
+}
+
+/// Commits what is staged.
+pub(super) fn commit_staged(fixture: &Fixture) {
+    // Without the first two, a new git can start maintenance in the
+    // background after the commit, which writes into `.git` while a test
+    // compares it.
     fixture.git(&[
         "-c",
         "maintenance.auto=false",
@@ -45,17 +52,16 @@ fn commit(fixture: Fixture) -> Fixture {
         "--message",
         "fixture",
     ]);
-    fixture
 }
 
 /// A committed repository with the two scripts and one vector.
-fn repository(generator: &str, checker: &str, vector: &str) -> Fixture {
+pub(super) fn repository(generator: &str, checker: &str, vector: &str) -> Fixture {
     commit(files(generator, checker, vector))
 }
 
 /// Every file under `dir`, `.git` included, with its bytes; a symlink is
 /// recorded by its target.
-fn snapshot(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+pub(super) fn snapshot(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     fn walk(dir: &Path, out: &mut BTreeMap<PathBuf, Vec<u8>>) {
         for entry in fs::read_dir(dir).expect("list the fixture") {
             let path = entry.expect("an entry").path();
@@ -76,14 +82,17 @@ fn snapshot(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     out
 }
 
-/// Runs the step with `python` and checks that it left the repository as
-/// it found it and removed its temporary folder.
-fn step_with(fixture: &Fixture, python: &str) -> Result<(), String> {
+/// Runs the step with `python`, `git` and `parent`, and checks that it left
+/// the repository as it found it and removed its temporary folder.
+pub(super) fn step_in(
+    fixture: &Fixture,
+    python: &str,
+    git: &dyn Fn() -> Command,
+    parent: &[(OsString, OsString)],
+) -> Result<(), String> {
     let temp = Fixture::new();
     let before = snapshot(fixture.root());
-    let result = run(fixture.root(), python, temp.root(), &|| {
-        isolated_git(fixture.root())
-    });
+    let result = run(fixture.root(), python, temp.root(), git, parent);
     assert_eq!(
         snapshot(fixture.root()),
         before,
@@ -97,14 +106,24 @@ fn step_with(fixture: &Fixture, python: &str) -> Result<(), String> {
     result
 }
 
-fn step(fixture: &Fixture) -> Result<(), String> {
+fn step_with(fixture: &Fixture, python: &str) -> Result<(), String> {
+    step_in(
+        fixture,
+        python,
+        &|| isolated_git(fixture.root()),
+        &env::parent(),
+    )
+}
+
+pub(super) fn step(fixture: &Fixture) -> Result<(), String> {
     step_with(fixture, PYTHON)
 }
 
 /// The error of a step that found these paths and reasons.
-fn differs(problems: &[&str]) -> String {
+pub(super) fn differs(problems: &[&str]) -> String {
     let mut text = format!(
-        "{} path(s) under `spec/evidence/vectors/` do not match what the generator writes:",
+        "{} path(s) under `spec/evidence/vectors/` do not match what the committed generator \
+         writes:",
         problems.len()
     );
     for problem in problems {
@@ -114,9 +133,13 @@ fn differs(problems: &[&str]) -> String {
 }
 
 /// A generator that writes `a.json` and then runs `more`.
-fn generator(more: &str) -> String {
+pub(super) fn generator(more: &str) -> String {
     format!("{WRITES_ONE}{more}\n")
 }
+
+const STALE: &str = "spec/evidence/vectors/a.json: the committed bytes differ from what the \
+                     generator writes";
+const STALE_TREE: &str = "the working-tree file differs from what the generator writes";
 
 #[test]
 fn vectors_that_match_the_generator_pass() {
@@ -125,7 +148,7 @@ fn vectors_that_match_the_generator_pass() {
 }
 
 #[test]
-fn uncommitted_work_outside_the_vectors_folder_is_not_this_steps_business() {
+fn uncommitted_work_outside_the_vectors_and_generator_folders_is_not_this_steps_business() {
     let fixture = repository(WRITES_ONE, PASSES, "{}")
         .file("README.md", "edited\n")
         .file("new.txt", "x\n")
@@ -139,7 +162,7 @@ fn a_committed_vector_the_generator_writes_differently_fails() {
     let fixture = repository(WRITES_ONE, PASSES, "{ }");
     assert_eq!(
         step(&fixture).unwrap_err(),
-        differs(&["spec/evidence/vectors/a.json: differs from what the generator writes"])
+        differs(&[&format!("{STALE}; {STALE_TREE}")])
     );
 }
 
@@ -154,8 +177,7 @@ fn untracked_work_and_an_uncommitted_edit_survive_and_fail_the_step() {
     assert_eq!(
         step(&fixture).unwrap_err(),
         differs(&[
-            "spec/evidence/vectors/a.json: has changes in the working tree that are not \
-             committed; differs from what the generator writes",
+            &format!("spec/evidence/vectors/a.json: {STALE_TREE}"),
             "spec/evidence/vectors/valid/new.json: is in the working tree but not committed",
         ])
     );
@@ -172,16 +194,13 @@ fn untracked_work_and_an_uncommitted_edit_survive_and_fail_the_step() {
 fn a_correct_vector_that_is_not_committed_fails() {
     // The working tree holds what the generator writes; the commit does not.
     let fixture = repository(WRITES_ONE, PASSES, "{ }").file("spec/evidence/vectors/a.json", "{}");
-    assert_eq!(
-        step(&fixture).unwrap_err(),
-        differs(&[
-            "spec/evidence/vectors/a.json: has changes in the working tree that are not committed"
-        ])
-    );
+    assert_eq!(step(&fixture).unwrap_err(), differs(&[STALE]));
     fixture.git(&["add", "."]);
     assert_eq!(
         step(&fixture).unwrap_err(),
-        differs(&["spec/evidence/vectors/a.json: has staged changes that are not committed"])
+        differs(&[&format!(
+            "{STALE}; has staged changes that are not committed"
+        )])
     );
 }
 
@@ -191,9 +210,14 @@ fn a_deleted_vector_fails() {
     fs::remove_file(fixture.root().join("spec/evidence/vectors/a.json")).unwrap();
     assert_eq!(
         step(&fixture).unwrap_err(),
+        differs(&["spec/evidence/vectors/a.json: is missing from the working tree"])
+    );
+    fixture.git(&["rm", "--quiet", "--cached", "spec/evidence/vectors/a.json"]);
+    assert_eq!(
+        step(&fixture).unwrap_err(),
         differs(&[
-            "spec/evidence/vectors/a.json: is deleted, and the deletion is not committed; is \
-             missing from the working tree"
+            "spec/evidence/vectors/a.json: is removed from the index, and that is not \
+             committed; is missing from the working tree"
         ])
     );
     // With the whole folder gone.
@@ -212,7 +236,18 @@ fn a_vector_that_is_not_committed_fails() {
     assert_eq!(
         step(&fixture).unwrap_err(),
         differs(&[
-            "spec/evidence/vectors/b.json: is written by the generator but not tracked by git"
+            "spec/evidence/vectors/b.json: is written by the generator but not committed; is \
+             missing from the working tree"
+        ])
+    );
+    // Written into the working tree and staged, but still not committed.
+    let fixture = fixture.file("spec/evidence/vectors/b.json", "{}");
+    fixture.git(&["add", "."]);
+    assert_eq!(
+        step(&fixture).unwrap_err(),
+        differs(&[
+            "spec/evidence/vectors/b.json: is staged but not committed; is written by the \
+             generator but not committed"
         ])
     );
 }
@@ -227,8 +262,8 @@ fn a_stray_committed_file_anywhere_in_the_folder_fails() {
     assert_eq!(
         step(&fixture).unwrap_err(),
         differs(&[
-            "spec/evidence/vectors/stray.json: is tracked, but the generator does not write it",
-            "spec/evidence/vectors/valid/deep/stray.json: is tracked, but the generator does \
+            "spec/evidence/vectors/stray.json: is committed, but the generator does not write it",
+            "spec/evidence/vectors/valid/deep/stray.json: is committed, but the generator does \
              not write it",
         ])
     );
@@ -241,8 +276,8 @@ fn a_generated_name_git_ignores_fails() {
     assert_eq!(
         step(&fixture).unwrap_err(),
         differs(&[
-            "spec/evidence/vectors/b.tmp: is written by the generator but not tracked by git \
-             (git ignores this name)"
+            "spec/evidence/vectors/b.tmp: is written by the generator but not committed (git \
+             ignores this name); is missing from the working tree"
         ])
     );
 }
@@ -271,6 +306,17 @@ fn a_generator_that_writes_nothing_fails() {
 }
 
 #[test]
+fn a_generated_name_with_a_line_break_is_refused() {
+    let generator = generator("open(os.path.join(out, 'b\\nc.json'), 'w').write('{}')");
+    let fixture = repository(&generator, PASSES, "{}");
+    assert_eq!(
+        step(&fixture).unwrap_err(),
+        "the generator wrote `spec/evidence/vectors/b\\nc.json`, a name with a control or \
+         invisible character"
+    );
+}
+
+#[test]
 fn a_relative_path_the_generator_writes_lands_outside_the_repository() {
     let generator = generator("open('stray.txt', 'w').write('x')");
     let fixture = repository(&generator, PASSES, "{}");
@@ -282,20 +328,30 @@ fn a_relative_path_the_generator_writes_lands_outside_the_repository() {
 fn a_generator_that_writes_into_the_repository_is_caught_there() {
     // The comparison runs after the scripts, so a write into the committed
     // folder shows up as a difference.
-    let generator = generator(
-        "here = os.path.dirname(os.path.abspath(__file__))\n\
-         open(os.path.join(here, '..', 'vectors', 'a.json'), 'w').write('[]')",
+    let fixture = Fixture::new();
+    let target = fs::canonicalize(fixture.root())
+        .unwrap()
+        .join("spec/evidence/vectors/a.json");
+    let generator = generator(&format!(
+        "open({:?}, 'w').write('[]')",
+        target.to_string_lossy()
+    ));
+    let fixture = commit(
+        fixture
+            .file(GENERATOR, &generator)
+            .file(CHECKER, PASSES)
+            .file("spec/evidence/vectors/a.json", "{}"),
     );
-    let fixture = repository(&generator, PASSES, "{}");
     let temp = Fixture::new();
-    let error = run(fixture.root(), PYTHON, temp.root(), &|| {
-        isolated_git(fixture.root())
-    })
+    let error = run(
+        fixture.root(),
+        PYTHON,
+        temp.root(),
+        &|| isolated_git(fixture.root()),
+        &env::parent(),
+    )
     .unwrap_err();
-    assert!(
-        error.contains("a.json: has changes in the working tree"),
-        "{error}"
-    );
+    assert!(error.contains(STALE_TREE), "{error}");
 }
 
 #[test]
@@ -304,14 +360,14 @@ fn a_failing_script_fails_the_step_and_touches_nothing() {
     let fixture = repository(WRITES_ONE, fails, "{}");
     assert_eq!(
         step(&fixture).unwrap_err(),
-        "`python3 -B spec/evidence/generator/check_rfc8785.py <temporary folder>/vectors` ended \
-         with exit code 3; nothing in the repository was changed"
+        "`python3 -I -B <temporary folder>/spec/evidence/generator/check_rfc8785.py <temporary \
+         folder>/vectors` ended with exit code 3; nothing in the repository was changed"
     );
     let fixture = repository(fails, PASSES, "{}");
     assert_eq!(
         step(&fixture).unwrap_err(),
-        "`python3 -B spec/evidence/generator/gen.py <temporary folder>/vectors` ended with exit \
-         code 3; nothing in the repository was changed"
+        "`python3 -I -B <temporary folder>/spec/evidence/generator/gen.py <temporary \
+         folder>/vectors` ended with exit code 3; nothing in the repository was changed"
     );
 }
 
@@ -328,9 +384,13 @@ fn a_missing_interpreter_fails_with_an_install_hint() {
 fn a_temporary_folder_inside_the_repository_is_refused() {
     let fixture = repository(WRITES_ONE, PASSES, "{}").file("target/tmp/.keep", "");
     let inside = fixture.root().join("target/tmp");
-    let error = run(fixture.root(), PYTHON, &inside, &|| {
-        isolated_git(fixture.root())
-    })
+    let error = run(
+        fixture.root(),
+        PYTHON,
+        &inside,
+        &|| isolated_git(fixture.root()),
+        &env::parent(),
+    )
     .unwrap_err();
     assert!(error.contains("is inside the repository"), "{error}");
     assert_eq!(fs::read_dir(&inside).unwrap().count(), 1);
@@ -352,7 +412,14 @@ fn a_folder_that_is_not_the_top_of_its_checkout_fails() {
         fs::write(full, text).unwrap();
     }
     let temp = Fixture::new();
-    let error = run(&inner, PYTHON, temp.root(), &|| isolated_git(&inner)).unwrap_err();
+    let error = run(
+        &inner,
+        PYTHON,
+        temp.root(),
+        &|| isolated_git(&inner),
+        &env::parent(),
+    )
+    .unwrap_err();
     assert!(
         error.contains("is not the top folder of its git checkout"),
         "{error}"
@@ -364,6 +431,16 @@ fn a_folder_that_is_not_the_top_of_its_checkout_fails() {
 }
 
 #[test]
+fn a_repository_without_a_commit_fails() {
+    let fixture = files(WRITES_ONE, PASSES, "{}");
+    fixture.git(&["init", "--quiet"]);
+    assert_eq!(
+        step(&fixture).unwrap_err(),
+        "the repository has no commit yet, so there is nothing to compare with"
+    );
+}
+
+#[test]
 fn many_problems_are_listed_up_to_a_bound() {
     let generator = generator(
         "for i in range(30):\n    open(os.path.join(out, 'x%02d.json' % i), 'w').write('{}')",
@@ -371,11 +448,23 @@ fn many_problems_are_listed_up_to_a_bound() {
     let fixture = repository(&generator, PASSES, "{}");
     let error = step(&fixture).unwrap_err();
     assert!(error.starts_with("30 path(s) under"), "{error}");
-    assert_eq!(error.matches("not tracked by git").count(), SHOWN);
+    assert_eq!(error.matches("not committed").count(), SHOWN);
     assert!(error.contains("x19.json"));
     assert!(!error.contains("x20.json"));
     assert!(error.contains("\n  ... and 10 more\n"));
     assert!(error.ends_with(UPDATE));
+}
+
+#[test]
+fn a_path_git_lists_is_shown_escaped() {
+    let fixture = repository(WRITES_ONE, PASSES, "{}")
+        .file("spec/evidence/vectors/x\ngate: all 12 step(s) passed", "");
+    let error = step(&fixture).unwrap_err();
+    assert!(
+        error.contains("vectors/x\\ngate: all 12 step(s) passed: is in the working tree"),
+        "{error}"
+    );
+    assert!(!error.contains("\ngate:"), "{error}");
 }
 
 #[cfg(unix)]
@@ -423,17 +512,20 @@ mod unix {
         assert_eq!(
             step(&fixture).unwrap_err(),
             differs(&[
-                "spec/evidence/vectors/a.json: is tracked as a symlink, not a file; is a \
-                 symlink in the working tree"
+                "spec/evidence/vectors/a.json: is committed as a symlink, not a file; the \
+                 committed bytes differ from what the generator writes; is a symlink in the \
+                 working tree"
             ])
         );
-        // A tracked file reached through an untracked symlinked folder.
-        let fixture =
-            repository(WRITES_ONE, PASSES, "{}").file("spec/evidence/vectors/valid/b.json", "{}");
+        // A committed file reached through an untracked symlinked folder.
         let generator = generator(
-            "os.makedirs(os.path.join(out, 'valid'))\nopen(os.path.join(out, 'valid', 'b.json'), 'w').write('{}')",
+            "os.makedirs(os.path.join(out, 'valid'))\n\
+             open(os.path.join(out, 'valid', 'b.json'), 'w').write('{}')",
         );
-        let fixture = commit(fixture.file(GENERATOR, &generator));
+        let fixture =
+            repository(&generator, PASSES, "{}").file("spec/evidence/vectors/valid/b.json", "{}");
+        fixture.git(&["add", "."]);
+        commit_staged(&fixture);
         let elsewhere = Fixture::new().file("b.json", "{}");
         let valid = fixture.root().join("spec/evidence/vectors/valid");
         fs::remove_dir_all(&valid).unwrap();
@@ -451,10 +543,11 @@ mod unix {
         let vector = fixture.root().join("spec/evidence/vectors/a.json");
         fs::set_permissions(&vector, fs::Permissions::from_mode(0o755)).unwrap();
         let fixture = commit(fixture);
+        fixture.git(&["config", "core.fileMode", "true"]);
         assert_eq!(
             step(&fixture).unwrap_err(),
             differs(&[
-                "spec/evidence/vectors/a.json: is tracked with mode 100755; vectors are plain \
+                "spec/evidence/vectors/a.json: is committed with mode 100755; vectors are plain \
                  files (100644)"
             ])
         );
@@ -462,40 +555,15 @@ mod unix {
 }
 
 #[test]
-fn status_lines_are_read_whole() {
-    let line = b"1 .M N... 100644 100644 100644 1111 2222 spec/evidence/vectors/a b.json\0\
-                 2 R. N... 100644 100644 100644 1111 2222 R100 spec/evidence/vectors/new.json\0\
-                 spec/evidence/vectors/old.json\0\
-                 u UU N... 100644 100644 100644 100644 1 2 3 spec/evidence/vectors/c.json\0";
-    assert_eq!(
-        status_entries(line).unwrap(),
-        [
-            (
-                "spec/evidence/vectors/a b.json".to_owned(),
-                "has changes in the working tree that are not committed".to_owned()
-            ),
-            (
-                "spec/evidence/vectors/new.json".to_owned(),
-                "is renamed but not committed".to_owned()
-            ),
-            (
-                "spec/evidence/vectors/c.json".to_owned(),
-                "has an unresolved merge conflict".to_owned()
-            ),
-        ]
-    );
-    assert!(status_entries(b"? x\0").is_err());
-}
-
-#[test]
 fn the_commands_shown_are_the_ones_run() {
     assert_eq!(
-        COMMANDS[0],
-        format!("{PYTHON} -B {GENERATOR} <temporary folder>/vectors")
+        COMMANDS[1],
+        format!("{PYTHON} -I -B <temporary folder>/{GENERATOR} <temporary folder>/vectors")
     );
     assert_eq!(
-        COMMANDS[1],
-        format!("{PYTHON} -B {CHECKER} <temporary folder>/vectors")
+        COMMANDS[2],
+        format!("{PYTHON} -I -B <temporary folder>/{CHECKER} <temporary folder>/vectors")
     );
-    assert!(COMMANDS[2].contains(VECTORS));
+    assert!(COMMANDS[0].contains(GENERATOR_DIR));
+    assert!(COMMANDS[3].contains(VECTORS));
 }
