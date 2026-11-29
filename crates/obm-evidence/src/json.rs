@@ -8,8 +8,8 @@ use crate::text::is_forbidden;
 
 /// The largest record, in bytes: 240 KiB (specification section 10.1).
 ///
-/// The largest record of the fields format 1.0 defines is 184844 bytes,
-/// so the limit cuts off no such record. Only an extension source, or the
+/// The largest record of format 1.0 with a BACnet or Modbus source is
+/// 184844 bytes, so the limit cuts off no such record. Only an extension source, or the
 /// preserved fields of a later minor version, can reach it.
 pub const MAX_RECORD_BYTES: usize = 245_760;
 /// The deepest nesting of objects and arrays; the record object is level 1.

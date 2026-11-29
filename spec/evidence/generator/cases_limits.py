@@ -7,8 +7,8 @@ from records import ANALOG, MINIMAL, off, with_changes
 from registry import bad, ok
 
 # ------------------------------------------------- the largest record
-# The largest valid record that has a source kind this version defines and
-# no preserved field (section 10.1): a BACnet record with every optional
+# The largest valid record of format 1.0 that has a source kind this
+# version defines (section 10.1): a BACnet record with every optional
 # member present and every value at its longest canonical text.
 LIMIT = 245760
 LARGEST = 184844
@@ -86,7 +86,7 @@ largest = {
 }
 assert len(canonical(largest)) == LARGEST, len(canonical(largest))
 ok("largest-defined-record", largest,
-   "The largest record of the fields format 1.0 defines, 184844 bytes: a BACnet record with every optional member present, every text at its bound in raw form, 256 state texts, a 256-entry histogram and every number at its longest text. It is under the limit of 245760 bytes.")
+   "The largest record of format 1.0 with a source kind it defines, 184844 bytes: a BACnet record with every optional member present, every text at its bound in raw form, 256 state texts, a 256-entry histogram and every number at its longest text. It is under the limit of 245760 bytes.")
 
 # ------------------------------------------------- the size limit
 # A record of exactly the limit, and one byte over. Only an extension kind
@@ -136,7 +136,12 @@ stepped = with_changes(with_changes(ANALOG, ["point_id"], "pt_01jd3x4q8v2n6m5r7t
 ok("clock-stepped-back-after-window", stepped,
    "A writer whose clock was set back an hour between the last sample of the window and a property read made after it: last_seen is before the last sample and before the window starts, and the record is valid, since last_seen is compared with nothing.")
 
-# The order inside one sampling window is still required.
+# The order inside one sampling window is still required. Each of its
+# four comparisons has a vector that breaks that comparison and no other
+# rule: window-reversed, first-before-window, last-sample-before-first
+# and sample-outside-window.
+bad("first-before-window", "time_order", with_changes(ANALOG, ["stats", "first"], "2026-11-02T09:59:00.000Z"),
+    "A first sample one minute before the window starts, with the last sample inside it.")
 swapped = with_changes(with_changes(ANALOG, ["stats", "first"], "2026-11-02T10:20:00.000Z"),
                        ["stats", "last"], "2026-11-02T10:10:00.000Z")
 bad("last-sample-before-first", "time_order", swapped,

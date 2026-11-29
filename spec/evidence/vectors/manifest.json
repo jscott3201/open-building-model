@@ -193,7 +193,7 @@
       "file": "valid/largest-defined-record.json",
       "valid": true,
       "digest": "obm:evidence1:bfa5b368b07bc484faf8fa5f04134a92b31bbde2717f731c13243e561a0835d3",
-      "description": "The largest record of the fields format 1.0 defines, 184844 bytes: a BACnet record with every optional member present, every text at its bound in raw form, 256 state texts, a 256-entry histogram and every number at its longest text. It is under the limit of 245760 bytes."
+      "description": "The largest record of format 1.0 with a source kind it defines, 184844 bytes: a BACnet record with every optional member present, every text at its bound in raw form, 256 state texts, a 256-entry histogram and every number at its longest text. It is under the limit of 245760 bytes."
     },
     {
       "file": "valid/size-limit-exact.json",
@@ -1383,6 +1383,13 @@
       "rule": 1,
       "rule_name": "too_large",
       "description": "A record of 245761 bytes, one over the limit; it breaks no other rule."
+    },
+    {
+      "file": "invalid/26-first-before-window.json",
+      "valid": false,
+      "rule": 26,
+      "rule_name": "time_order",
+      "description": "A first sample one minute before the window starts, with the last sample inside it."
     },
     {
       "file": "invalid/26-last-sample-before-first.json",

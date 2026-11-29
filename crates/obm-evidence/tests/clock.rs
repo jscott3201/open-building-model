@@ -4,6 +4,9 @@
 //! whose clock was wrong when it first saw a point, or stepped after a
 //! window, can still write valid records for it.
 
+use std::fs;
+use std::path::PathBuf;
+
 use obm_evidence::{BacnetSource, PointId, Record, Rule, Source, Stats, Timestamp};
 
 fn time(text: &str) -> Timestamp {
@@ -99,4 +102,66 @@ fn the_order_inside_one_window_is_required() {
         assert_eq!(error.rule(), Some(Rule::TimeOrder), "{location}");
         assert_eq!(error.location(), location);
     }
+}
+
+/// Each of the four comparisons of rule 26 has a vector that breaks that
+/// comparison and nothing else, so a reader that leaves any one of them
+/// out accepts a vector it must reject. A vector counts for a comparison
+/// when it is the only one of the four it breaks, the manifest lists no
+/// other rule for it, and moving one time to restore that comparison
+/// makes the record valid.
+#[test]
+fn each_window_comparison_has_a_vector_that_breaks_only_it() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../spec/evidence/vectors");
+    let text = fs::read_to_string(dir.join("manifest.json")).expect("read the manifest");
+    let manifest: serde_json::Value = serde_json::from_str(&text).expect("the manifest is JSON");
+    let mut covered = [false; 4];
+    for entry in manifest["vectors"].as_array().expect("a vector list") {
+        if entry["rule"].as_u64() != Some(26) {
+            continue;
+        }
+        let file = entry["file"].as_str().expect("file");
+        let bytes = fs::read_to_string(dir.join(file)).expect("read the vector");
+        let error = obm_evidence::parse(bytes.as_bytes()).expect_err(file);
+        assert_eq!(error.rule(), Some(Rule::TimeOrder), "{file}");
+        let record: serde_json::Value = serde_json::from_str(&bytes).expect("JSON");
+        let at = |key: &str| record["stats"][key].as_str();
+        let start = at("window_start").expect("window_start");
+        let end = at("window_end").expect("window_end");
+        let (first, last) = (at("first"), at("last"));
+        // Timestamps have one fixed form, so their text orders them.
+        let broken = [
+            start > end,
+            first.is_some_and(|first| first < start),
+            matches!((first, last), (Some(first), Some(last)) if first > last),
+            last.is_some_and(|last| last > end),
+        ];
+        let count = broken.iter().filter(|broken| **broken).count();
+        assert!(count >= 1, "{file} breaks no comparison of rule 26");
+        let Some(index) = broken.iter().position(|broken| *broken) else {
+            continue;
+        };
+        if count != 1 || !entry["also_breaks"].is_null() {
+            continue;
+        }
+        let (key, value) = match index {
+            0 => ("window_end", start),
+            1 => ("first", start),
+            2 => ("last", first.unwrap_or(start)),
+            _ => ("last", end),
+        };
+        let old = at(key).expect("the time to move");
+        let repaired = bytes.replace(
+            &format!("\"{key}\":\"{old}\""),
+            &format!("\"{key}\":\"{value}\""),
+        );
+        assert_ne!(repaired, bytes, "{file}");
+        if obm_evidence::parse(repaired.as_bytes()).is_ok() {
+            covered[index] = true;
+        }
+    }
+    assert_eq!(
+        covered, [true; 4],
+        "window_start <= window_end, window_start <= first, first <= last, last <= window_end"
+    );
 }

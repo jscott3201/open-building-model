@@ -9,8 +9,9 @@ use std::fs;
 use std::path::PathBuf;
 
 use obm_evidence::{
-    BacnetDevice, BacnetSource, Failure, Flagged, HistogramEntry, MAX_RECORD_BYTES, PointId,
-    Properties, Reading, Reason, Record, Rule, Source, Stats, Text, Timestamp, parse,
+    BacnetDevice, BacnetSource, DataType, Failure, Flagged, HistogramEntry, MAX_RECORD_BYTES,
+    ModbusDevice, ModbusSource, PointId, Properties, Reading, Reason, Record, RegisterKind,
+    RegisterMap, Rule, Source, Stats, Text, Timestamp, parse,
 };
 
 /// The size of the largest record of the fields format 1.0 defines.
@@ -40,6 +41,39 @@ fn other<T>() -> Option<Reading<T>> {
     let mut failure = Failure::new(Reason::TooLong);
     failure.length = Some(MOST);
     Some(Reading::failed(failure))
+}
+
+/// The largest statistics, at `end`: with status flag counts for a BACnet
+/// record, and without for a Modbus one.
+fn largest_stats(end: &Timestamp, flagged: bool) -> Stats {
+    // 256 states of ten digits. The entry counts and `non_numeric` add up
+    // to `count`, at most 2^53 − 1: the most digits 257 such numbers can
+    // have is 71 of fifteen digits and 186 of fourteen.
+    let first_state: u32 = 4_294_967_040;
+    let histogram: Vec<HistogramEntry> = (0..256u32)
+        .map(|index| {
+            let count = if index < 71 {
+                100_000_000_000_000
+            } else {
+                10_000_000_000_000
+            };
+            HistogramEntry::new(first_state + index, count)
+        })
+        .collect();
+    let numeric: u64 = histogram.iter().map(|entry| entry.count).sum();
+    let mut stats = Stats::new(end.clone(), end.clone(), MOST, MOST, MOST - numeric);
+    stats.first = Some(end.clone());
+    stats.last = Some(end.clone());
+    stats.changes = Some(MOST - 1);
+    stats.min = Some(f64::from(first_state));
+    stats.max = Some(f64::from(first_state + 255));
+    stats.mean = Some(4_294_967_040.000_000_5);
+    stats.distinct = Some(256);
+    stats.histogram = Some(histogram);
+    if flagged {
+        stats.flagged = Some(Flagged::new(MOST, MOST, MOST, MOST));
+    }
+    stats
 }
 
 fn largest_record() -> Record {
@@ -78,40 +112,14 @@ fn largest_record() -> Record {
     properties.out_of_service = other();
     properties.reliability = other();
 
-    // 256 states of ten digits. The entry counts and `non_numeric` add up
-    // to `count`, at most 2^53 − 1: the most digits 257 such numbers can
-    // have is 71 of fifteen digits and 186 of fourteen.
-    let first_state: u32 = 4_294_967_040;
-    let histogram: Vec<HistogramEntry> = (0..256u32)
-        .map(|index| {
-            let count = if index < 71 {
-                100_000_000_000_000
-            } else {
-                10_000_000_000_000
-            };
-            HistogramEntry::new(first_state + index, count)
-        })
-        .collect();
-    let numeric: u64 = histogram.iter().map(|entry| entry.count).sum();
-    let mut stats = Stats::new(end.clone(), end.clone(), MOST, MOST, MOST - numeric);
-    stats.first = Some(end.clone());
-    stats.last = Some(end.clone());
-    stats.changes = Some(MOST - 1);
-    stats.min = Some(f64::from(first_state));
-    stats.max = Some(f64::from(first_state + 255));
-    stats.mean = Some(4_294_967_040.000_000_5);
-    stats.distinct = Some(256);
-    stats.histogram = Some(histogram);
-    stats.flagged = Some(Flagged::new(MOST, MOST, MOST, MOST));
-
     let mut record = Record::new(
         PointId::new("pt_7zzzzzzzzzzzzzzzzzzzzzzzzz").expect("id"),
         Source::Bacnet(source),
         end.clone(),
-        end,
+        end.clone(),
     );
     record.properties = Some(properties);
-    record.stats = Some(stats);
+    record.stats = Some(largest_stats(&end, true));
     record
 }
 
@@ -228,4 +236,113 @@ fn a_record_over_the_limit_is_not_written() {
         record.to_canonical().map(|_| ()).unwrap_err().rule(),
         Some(Rule::TooLarge)
     );
+}
+
+/// The size of the largest Modbus record of the fields format 1.0 defines.
+const LARGEST_MODBUS: usize = 163_799;
+
+/// The largest Modbus record: a discrete input of type `bool`, the one
+/// kind of Modbus point with a histogram. Its identifiers are quote
+/// characters, each written as two bytes; its raw texts carry no
+/// `charset`; it has no `flagged` and no `priority_array`.
+fn largest_modbus_record() -> Record {
+    let end = Timestamp::new("9999-12-31T23:59:59.999Z").expect("time");
+    let raw = |bound: usize| {
+        let text = Text::from_offered(None, &vec![0xff; bound]);
+        assert!(matches!(text, Text::Raw { .. }));
+        text
+    };
+    let text = |bound: usize| Some(Reading::offered(raw(bound)));
+    // The longest text of a number: 25 characters.
+    let longest_number = -0.000_001_234_567_890_123_456_7;
+
+    let mut device = ModbusDevice::default();
+    device.vendor_name = text(256);
+    device.product_code = text(256);
+    device.revision = text(256);
+    device.product_name = text(256);
+    device.model_name = text(256);
+    let mut map = RegisterMap::new([0xff; 32]);
+    map.id = Some("\"".repeat(128));
+    map.point = Some("\"".repeat(128));
+    let mut source = ModbusSource::new(
+        "\"".repeat(255),
+        255,
+        RegisterKind::DiscreteInput,
+        65535,
+        1,
+        DataType::Bool,
+        map,
+    );
+    source.scale = Some(longest_number);
+    source.offset = Some(longest_number);
+    source.device = Some(device);
+
+    let mut properties = Properties::default();
+    properties.object_name = text(1024);
+    properties.description = text(4096);
+    properties.device_type = text(256);
+    properties.profile_name = text(256);
+    properties.units = other();
+    properties.units_text = text(256);
+    properties.inactive_text = text(256);
+    properties.active_text = text(256);
+    properties.state_text = Some(Reading::offered(vec![raw(256); 256]));
+    properties.number_of_states = other();
+    properties.min_present_value = other();
+    properties.max_present_value = other();
+    properties.cov_increment = other();
+    properties.relinquish_default = other();
+    properties.out_of_service = other();
+    properties.reliability = other();
+
+    let mut record = Record::new(
+        PointId::new("pt_7zzzzzzzzzzzzzzzzzzzzzzzzz").expect("id"),
+        Source::Modbus(source),
+        end.clone(),
+        end.clone(),
+    );
+    record.properties = Some(properties);
+    record.stats = Some(largest_stats(&end, false));
+    record
+}
+
+#[test]
+fn the_largest_modbus_record_is_smaller_than_the_largest_bacnet_record() {
+    let written = largest_modbus_record().to_canonical().expect("valid");
+    assert_eq!(written.len(), LARGEST_MODBUS);
+    assert!(written.len() < LARGEST);
+    // What a Modbus record cannot have is not valid in one.
+    let mut flagged = largest_modbus_record();
+    flagged.stats = Some(largest_stats(
+        &Timestamp::new("9999-12-31T23:59:59.999Z").expect("time"),
+        true,
+    ));
+    assert_eq!(
+        flagged.to_canonical().map(|_| ()).unwrap_err().rule(),
+        Some(Rule::Stats)
+    );
+    let mut commandable = largest_modbus_record();
+    if let Some(properties) = &mut commandable.properties {
+        properties.priority_array = other();
+    }
+    assert_eq!(
+        commandable.to_canonical().map(|_| ()).unwrap_err().rule(),
+        Some(Rule::ReadingShape)
+    );
+}
+
+/// A record of a later minor version can be longer than the largest 1.0
+/// record without one new member: its `format` text is longer. It is
+/// still under the limit, and is relayed unchanged.
+#[test]
+fn a_later_minor_record_can_be_longer_than_the_largest_1_0_record() {
+    let bytes = vector("valid/largest-defined-record.json");
+    let text = String::from_utf8(bytes).expect("UTF-8");
+    let later = text.replace("\"obm-evidence/1.0\"", "\"obm-evidence/1.999\"");
+    assert_eq!(later.len(), LARGEST + 2);
+    let record = parse(later.as_bytes()).expect("valid");
+    assert!(record.is_relay_only());
+    assert!(record.to_canonical().expect("relayed") == later.as_bytes());
+    assert!(later.len() < MAX_RECORD_BYTES);
 }

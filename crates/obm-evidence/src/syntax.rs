@@ -125,7 +125,8 @@ impl PointId {
 
 /// A UTC timestamp in the fixed form `YYYY-MM-DDTHH:MM:SS.sssZ`.
 ///
-/// Timestamps order as their text does, which is their order in time.
+/// Timestamps order as their text does, which is the order of the clock
+/// readings. A clock can be wrong, so it need not be the order in time.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Timestamp(String);
 
