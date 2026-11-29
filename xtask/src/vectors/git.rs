@@ -88,7 +88,8 @@ pub fn head_tree(
 /// - no trailing space or dot, which Windows drops (`.git.` is `.git`);
 /// - no character that macOS ignores in names (zero-width and direction
 ///   marks: U+200C to U+200F, U+202A to U+202E, U+206A to U+206F, U+FEFF,
-///   and the zero-width space U+200B, which looks the same),
+///   and, because they look the same, the zero-width space U+200B and the
+///   bidirectional isolates U+2066 to U+2069),
 ///   so `.git` cannot hide behind one;
 /// - no `.git` in any case, and no `git~<digits>`, the short name Windows
 ///   can give `.git`.
@@ -96,7 +97,7 @@ pub fn head_tree(
 /// Git never writes such a tree, but one can be built by hand
 /// (`git mktree`).
 pub fn safe_path(path: &str) -> Result<(), String> {
-    let ignored_by_macos = |c: char| matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{206a}'..='\u{206f}' | '\u{feff}');
+    let ignored_by_macos = |c: char| matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{206a}'..='\u{206f}' | '\u{feff}');
     let short_name_of_git = |part: &str| {
         let lower = part.to_ascii_lowercase();
         lower

@@ -144,7 +144,8 @@ fn minimal_stat_checks_do_not_hide_a_stale_commit() {
     // Same size, same modification time: with `core.checkStat=minimal`,
     // git trusts the index and does not read the file again.
     let generator = "import os, sys\nout = sys.argv[1]\nos.makedirs(out, exist_ok=True)\n\
-                     open(os.path.join(out, 'a.json'), 'w').write('[1]')\n";
+                     open(os.path.join(out, 'a.json'), 'w').write('[1]')\n\
+                     open(os.path.join(out, 'manifest.json'), 'w').write('{\"vectors\": []}')\n";
     let fixture = files(generator, PASSES, "[2]");
     let vector = fixture.root().join("spec/evidence/vectors/a.json");
     let old = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
@@ -389,6 +390,8 @@ fn plain_paths_are_accepted_and_others_refused() {
         "\u{202e}.git",
         ".git\u{feff}",
         "x\u{206a}y",
+        ".git\u{2066}",
+        "\u{2069}a",
     ];
     for path in bad {
         assert!(git::safe_path(path).is_err(), "{path:?}");

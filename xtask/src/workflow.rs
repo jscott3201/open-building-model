@@ -1,7 +1,11 @@
 //! Tests of the GitHub Actions files: the check `CI OK` is the one required
 //! on `main`, so it must be produced by exactly one job, that job must wait
 //! for every other job of its workflow and pass only when each of them
-//! passed, and nothing may let a job pass without doing its work.
+//! passed, and nothing in the files these tests cover may let a job pass
+//! without doing its work. What they cannot cover is protected by review
+//! alone: this workflow file itself (with the pinned copy beside it),
+//! xtask's own source, and the build scripts of xtask's dependencies,
+//! which run while `cargo xtask` builds.
 //!
 //! What they enforce, over every file in `.github/workflows/` and every
 //! composite action (`action.yml`, `action.yaml`) the repository holds:
@@ -313,3 +317,6 @@ mod tests;
 
 #[cfg(test)]
 mod mutation_tests;
+
+#[cfg(test)]
+mod cargo_check_tests;

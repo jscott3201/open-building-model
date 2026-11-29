@@ -13,7 +13,12 @@
 //!    a stray module beside the scripts, nor `PYTHONPATH` changes what runs.
 //!    A generator folder in the working tree that differs from the commit
 //!    fails the step first, so that nobody believes their edit was checked.
-//! 3. It hashes every generated file as git would store it, unchanged
+//! 3. It checks the generator's output against itself: the files under
+//!    `valid/` and `invalid/` are exactly the ones the generated
+//!    `manifest.json` lists, each once and in the folder its verdict names.
+//!    The crate's tests read only what the manifest lists, so this is where
+//!    an unlisted vector is caught.
+//! 4. It hashes every generated file as git would store it, unchanged
 //!    (`git hash-object --no-filters`), and fails unless the last commit
 //!    (`git ls-tree HEAD`), the index (`git ls-files --stage`) and the
 //!    working tree hold exactly those files under `spec/evidence/vectors/`:
@@ -35,6 +40,7 @@
 //! it; a change elsewhere is not.
 
 mod git;
+mod manifest;
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -130,6 +136,7 @@ fn run(
     python.run(GENERATOR, &out)?;
     python.run(CHECKER, &out)?;
     let generated = generated_files(&out)?;
+    manifest::check(&generated)?;
     let problems = compare(&root, &generated, git)?;
     drop(scratch);
     if problems.is_empty() {
@@ -580,3 +587,6 @@ mod tests;
 
 #[cfg(test)]
 mod bypass_tests;
+
+#[cfg(test)]
+mod manifest_tests;

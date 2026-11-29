@@ -106,11 +106,12 @@ fn every_rule_but_the_size_limit_has_a_vector() {
 /// and every listed file is there.
 ///
 /// The folder itself is not listed here: a file git ignores, such as a
-/// `.DS_Store`, would change the result on one machine only. That a
+/// `.DS_Store`, would change the result on one machine only. That every
 /// committed vector is in the manifest is checked by the gate's `vectors`
-/// step instead: the generator writes a vector only together with its
-/// manifest entry, and the step fails on any committed file under
-/// `spec/evidence/vectors/` that the generator does not write.
+/// step instead, in two parts: in the generator's own output, the files
+/// under `valid/` and `invalid/` must be exactly the ones its manifest
+/// lists, and the committed files must be exactly what the generator
+/// writes.
 #[test]
 fn every_manifest_entry_is_a_file_in_its_folder() {
     let mut seen = std::collections::BTreeSet::new();

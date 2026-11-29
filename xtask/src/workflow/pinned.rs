@@ -5,7 +5,7 @@
 //! ignores them.
 
 /// The pinned `ci.yml`.
-pub const WORKFLOW: &str = r#"name: CI
+pub const WORKFLOW: &str = r##"name: CI
 on:
   pull_request:
   push:
@@ -29,6 +29,29 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check the files that choose cargo
+        shell: bash
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+          sha256sum --check --strict - <<'DIGESTS' || fail "rust-toolchain.toml or .cargo/config.toml is not the pinned file"
+          9f98bb638d9c5aa0a1210bbace2aa2c36365d5526313101200f4108468458bf2  rust-toolchain.toml
+          6d31720e62a2f466fda8fe5a9b7f2ffbeee0bf5906fb86e793c99f369088029c  .cargo/config.toml
+          DIGESTS
+          found=$(find . -path ./.git -prune -o \( -iname rust-toolchain -o -iname rust-toolchain.toml -o -ipath '*/.cargo/config' -o -ipath '*/.cargo/config.toml' \) -print | LC_ALL=C sort)
+          test "$found" = "$(printf './.cargo/config.toml\n./rust-toolchain.toml')" || fail "unexpected toolchain or cargo config files: $found"
+          dir=$(dirname "$PWD")
+          while true; do
+            for name in rust-toolchain rust-toolchain.toml .cargo/config .cargo/config.toml; do
+              test ! -e "$dir/$name" || fail "$dir/$name would be read by rustup or cargo"
+            done
+            if [ "$dir" = / ]; then break; fi
+            dir=$(dirname "$dir")
+          done
+          for name in config config.toml; do
+            test ! -e "${CARGO_HOME:-$HOME/.cargo}/$name" || fail "a cargo config in CARGO_HOME would be read"
+          done
+          echo "the toolchain file and cargo config are the pinned ones"
       - name: Install the pinned toolchain
         run: rustup toolchain install
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -63,6 +86,29 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check the files that choose cargo
+        shell: bash
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+          sha256sum --check --strict - <<'DIGESTS' || fail "rust-toolchain.toml or .cargo/config.toml is not the pinned file"
+          9f98bb638d9c5aa0a1210bbace2aa2c36365d5526313101200f4108468458bf2  rust-toolchain.toml
+          6d31720e62a2f466fda8fe5a9b7f2ffbeee0bf5906fb86e793c99f369088029c  .cargo/config.toml
+          DIGESTS
+          found=$(find . -path ./.git -prune -o \( -iname rust-toolchain -o -iname rust-toolchain.toml -o -ipath '*/.cargo/config' -o -ipath '*/.cargo/config.toml' \) -print | LC_ALL=C sort)
+          test "$found" = "$(printf './.cargo/config.toml\n./rust-toolchain.toml')" || fail "unexpected toolchain or cargo config files: $found"
+          dir=$(dirname "$PWD")
+          while true; do
+            for name in rust-toolchain rust-toolchain.toml .cargo/config .cargo/config.toml; do
+              test ! -e "$dir/$name" || fail "$dir/$name would be read by rustup or cargo"
+            done
+            if [ "$dir" = / ]; then break; fi
+            dir=$(dirname "$dir")
+          done
+          for name in config config.toml; do
+            test ! -e "${CARGO_HOME:-$HOME/.cargo}/$name" || fail "a cargo config in CARGO_HOME would be read"
+          done
+          echo "the toolchain file and cargo config are the pinned ones"
       - name: Install the pinned toolchain
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -103,6 +149,29 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check the files that choose cargo
+        shell: bash
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+          sha256sum --check --strict - <<'DIGESTS' || fail "rust-toolchain.toml or .cargo/config.toml is not the pinned file"
+          9f98bb638d9c5aa0a1210bbace2aa2c36365d5526313101200f4108468458bf2  rust-toolchain.toml
+          6d31720e62a2f466fda8fe5a9b7f2ffbeee0bf5906fb86e793c99f369088029c  .cargo/config.toml
+          DIGESTS
+          found=$(find . -path ./.git -prune -o \( -iname rust-toolchain -o -iname rust-toolchain.toml -o -ipath '*/.cargo/config' -o -ipath '*/.cargo/config.toml' \) -print | LC_ALL=C sort)
+          test "$found" = "$(printf './.cargo/config.toml\n./rust-toolchain.toml')" || fail "unexpected toolchain or cargo config files: $found"
+          dir=$(dirname "$PWD")
+          while true; do
+            for name in rust-toolchain rust-toolchain.toml .cargo/config .cargo/config.toml; do
+              test ! -e "$dir/$name" || fail "$dir/$name would be read by rustup or cargo"
+            done
+            if [ "$dir" = / ]; then break; fi
+            dir=$(dirname "$dir")
+          done
+          for name in config config.toml; do
+            test ! -e "${CARGO_HOME:-$HOME/.cargo}/$name" || fail "a cargo config in CARGO_HOME would be read"
+          done
+          echo "the toolchain file and cargo config are the pinned ones"
       - name: The MSRV here is the one in Cargo.toml
         run: grep -qx "rust-version = \"$MSRV\"" Cargo.toml
       - name: Install the MSRV toolchain
@@ -132,4 +201,4 @@ jobs:
           for result in $RESULTS; do
             [ "$result" = "success" ] || exit 1
           done
-"#;
+"##;

@@ -7,9 +7,15 @@ use super::*;
 pub(super) use crate::tree::fixture::{Fixture, isolated_git};
 
 /// A generator that writes one vector, `{}`.
+/// It also writes the manifest every real run writes, listing no vector.
 pub(super) const WRITES_ONE: &str = "import os, sys\nout = sys.argv[1]\n\
                                      os.makedirs(out, exist_ok=True)\n\
-                                     open(os.path.join(out, 'a.json'), 'w').write('{}')\n";
+                                     open(os.path.join(out, 'a.json'), 'w').write('{}')\n\
+                                     open(os.path.join(out, 'manifest.json'), 'w')\
+                                     .write('{\"vectors\": []}')\n";
+
+/// The manifest the fixture generators write: an empty list of vectors.
+pub(super) const EMPTY_MANIFEST: &str = "{\"vectors\": []}";
 pub(super) const PASSES: &str = "import sys\nsys.exit(0)\n";
 const UPDATE: &str = "nothing in the repository was changed. To update the committed vectors, \
                       run `python3 -B spec/evidence/generator/gen.py spec/evidence/vectors` from \
@@ -23,6 +29,7 @@ pub(super) fn files(generator: &str, checker: &str, vector: &str) -> Fixture {
         .file(GENERATOR, generator)
         .file(CHECKER, checker)
         .file("spec/evidence/vectors/a.json", vector)
+        .file("spec/evidence/vectors/manifest.json", EMPTY_MANIFEST)
 }
 
 /// Commits everything in the fixture.
@@ -221,7 +228,7 @@ fn a_deleted_vector_fails() {
         ])
     );
     // With the whole folder gone.
-    fs::remove_dir(fixture.root().join("spec/evidence/vectors")).unwrap();
+    fs::remove_dir_all(fixture.root().join("spec/evidence/vectors")).unwrap();
     assert!(
         step(&fixture)
             .unwrap_err()
@@ -519,20 +526,20 @@ mod unix {
         );
         // A committed file reached through an untracked symlinked folder.
         let generator = generator(
-            "os.makedirs(os.path.join(out, 'valid'))\n\
-             open(os.path.join(out, 'valid', 'b.json'), 'w').write('{}')",
+            "os.makedirs(os.path.join(out, 'deep'))\n\
+             open(os.path.join(out, 'deep', 'b.json'), 'w').write('{}')",
         );
         let fixture =
-            repository(&generator, PASSES, "{}").file("spec/evidence/vectors/valid/b.json", "{}");
+            repository(&generator, PASSES, "{}").file("spec/evidence/vectors/deep/b.json", "{}");
         fixture.git(&["add", "."]);
         commit_staged(&fixture);
         let elsewhere = Fixture::new().file("b.json", "{}");
-        let valid = fixture.root().join("spec/evidence/vectors/valid");
+        let valid = fixture.root().join("spec/evidence/vectors/deep");
         fs::remove_dir_all(&valid).unwrap();
         symlink(elsewhere.root(), &valid).unwrap();
         let error = step(&fixture).unwrap_err();
         assert!(
-            error.contains("is reached through a symlink, `spec/evidence/vectors/valid`"),
+            error.contains("is reached through a symlink, `spec/evidence/vectors/deep`"),
             "{error}"
         );
     }
