@@ -1,4 +1,4 @@
-//! Fixed text forms: the format version, ULIDs, timestamps, hex and
+//! Fixed text forms: the format version, point ids, timestamps, hex and
 //! identifiers.
 
 use std::fmt;
@@ -7,8 +7,10 @@ use crate::error::{Error, Rule};
 
 /// The prefix of every `format` value.
 const FORMAT_PREFIX: &str = "obm-evidence/";
-/// The Crockford base-32 alphabet of ULIDs, in canonical upper case.
-const ULID_ALPHABET: &[u8] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+/// The prefix of every point id.
+const POINT_ID_PREFIX: &str = "pt_";
+/// The Crockford base-32 alphabet, in lower case: no `i`, `l`, `o` or `u`.
+const ULID_ALPHABET: &[u8] = b"0123456789abcdefghjkmnpqrstvwxyz";
 
 /// The format version a record declares, `obm-evidence/MAJOR.MINOR`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -57,34 +59,62 @@ fn version_number(text: &str) -> Option<u16> {
     if well_formed { text.parse().ok() } else { None }
 }
 
-/// A point id: a ULID in canonical text form.
+/// A point id: `pt_` and a ULID in lower-case Crockford base 32, 29
+/// characters in all (specification section 3). It is compared as bytes
+/// and never parsed: this crate only checks its form.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PointId(String);
 
 impl PointId {
-    /// Checks `text` and wraps it. Fails with rule 19 unless it is 26
-    /// characters of upper-case Crockford base 32 starting with `0` to `7`.
+    /// Checks `text` and wraps it. Fails with rule 19 unless it is `pt_`
+    /// followed by 26 characters of lower-case Crockford base 32 (no `i`,
+    /// `l`, `o` or `u`), the first of them `0` to `7`.
     ///
     /// ```
     /// use obm_evidence::PointId;
     ///
-    /// assert!(PointId::new("01JD3X4Q8V2N6M5R7T9W0Y1Z2A").is_ok());
+    /// assert!(PointId::new("pt_01jd3x4q8v2n6m5r7t9w0y1z2a").is_ok());
+    /// assert!(PointId::new("pt_01JD3X4Q8V2N6M5R7T9W0Y1Z2A").is_err());
     /// assert!(PointId::new("01jd3x4q8v2n6m5r7t9w0y1z2a").is_err());
     /// ```
     pub fn new(text: &str) -> Result<PointId, Error> {
-        let bytes = text.as_bytes();
-        let valid = bytes.len() == 26
-            && matches!(bytes[0], b'0'..=b'7')
-            && bytes.iter().all(|byte| ULID_ALPHABET.contains(byte));
+        let valid = text.strip_prefix(POINT_ID_PREFIX).is_some_and(|body| {
+            let bytes = body.as_bytes();
+            bytes.len() == 26
+                && matches!(bytes[0], b'0'..=b'7')
+                && bytes.iter().all(|byte| ULID_ALPHABET.contains(byte))
+        });
         if valid {
             Ok(PointId(text.to_owned()))
         } else {
             Err(Error::new(
                 Rule::PointId,
                 "point_id",
-                "not a canonical ULID: 26 upper-case Crockford base-32 characters, first 0 to 7",
+                "not a point id: pt_ and 26 lower-case Crockford base-32 characters, first 0 to 7",
             ))
         }
+    }
+
+    /// The point id of a 128-bit ULID, for a writer that mints one: `pt_`
+    /// and the value in lower-case Crockford base 32, most significant
+    /// bits first.
+    ///
+    /// ```
+    /// use obm_evidence::PointId;
+    ///
+    /// assert_eq!(PointId::from_ulid(0).as_str(), "pt_00000000000000000000000000");
+    /// assert_eq!(PointId::from_ulid(u128::MAX).as_str(), "pt_7zzzzzzzzzzzzzzzzzzzzzzzzz");
+    /// ```
+    pub fn from_ulid(value: u128) -> PointId {
+        let mut text = String::with_capacity(29);
+        text.push_str(POINT_ID_PREFIX);
+        for index in (0..26u32).rev() {
+            let digit = (value >> (5 * index)) & 31;
+            text.push(char::from(
+                ULID_ALPHABET[usize::try_from(digit).unwrap_or(0)],
+            ));
+        }
+        PointId(text)
     }
 
     /// The id as text.
@@ -261,17 +291,51 @@ mod tests {
     }
 
     #[test]
-    fn point_ids_are_canonical_ulids() {
-        assert!(PointId::new("7ZZZZZZZZZZZZZZZZZZZZZZZZZ").is_ok());
+    fn point_ids_are_prefixed_lower_case_ulids() {
+        assert!(PointId::new("pt_7zzzzzzzzzzzzzzzzzzzzzzzzz").is_ok());
         for bad in [
-            "8ZZZZZZZZZZZZZZZZZZZZZZZZZ",
-            "01JD3X4Q8V2N6M5R7T9W0Y1Z2",
-            "01JD3X4Q8V2N6M5R7T9W0Y1Z2AB",
-            "01JD3X4Q8V2N6M5R7T9W0Y1Z2U",
-            "01JD3X4Q8V2N6M5R7T9W0Y1Z2I",
+            "pt_8zzzzzzzzzzzzzzzzzzzzzzzzz",
+            "pt_01jd3x4q8v2n6m5r7t9w0y1z2",
+            "pt_01jd3x4q8v2n6m5r7t9w0y1z2ab",
+            "pt_01jd3x4q8v2n6m5r7t9w0y1z2i",
+            "pt_01jd3x4q8v2n6m5r7t9w0y1z2l",
+            "pt_01jd3x4q8v2n6m5r7t9w0y1z2o",
+            "pt_01jd3x4q8v2n6m5r7t9w0y1z2u",
+            "pt_01JD3X4Q8V2N6M5R7T9W0Y1Z2A",
+            "PT_01jd3x4q8v2n6m5r7t9w0y1z2a",
+            "pi_01jd3x4q8v2n6m5r7t9w0y1z2a",
+            "01jd3x4q8v2n6m5r7t9w0y1z2a",
+            "01JD3X4Q8V2N6M5R7T9W0Y1Z2A",
+            "pt_",
+            "",
         ] {
             assert!(PointId::new(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_minted_point_id_reads_back() {
+        for value in [
+            0u128,
+            1,
+            31,
+            32,
+            1 << 125,
+            u128::MAX,
+            0x0191_2345_6789_abcd_ef01_2345_6789_abcd,
+        ] {
+            let id = PointId::from_ulid(value);
+            assert_eq!(id.as_str().len(), 29);
+            assert_eq!(PointId::new(id.as_str()).ok(), Some(id.clone()));
+        }
+        assert_eq!(
+            PointId::from_ulid(1 << 127).as_str(),
+            "pt_40000000000000000000000000"
+        );
+        assert_eq!(
+            PointId::from_ulid(32).as_str(),
+            "pt_00000000000000000000000010"
+        );
     }
 
     #[test]

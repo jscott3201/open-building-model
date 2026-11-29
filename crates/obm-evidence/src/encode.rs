@@ -79,6 +79,7 @@ fn reading<T>(r: &Reading<T>, value_of: impl FnOnce(&T) -> Value) -> Value {
             m.put("status", string("failed"));
             failure_members(&mut m, failure);
         }
+        Outcome::Withheld => m.put("status", string("withheld")),
     }
     m.done(&r.extra)
 }

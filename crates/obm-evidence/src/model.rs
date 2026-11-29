@@ -427,7 +427,7 @@ pub enum Order {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Reading<T> {
-    /// Offered, not offered or failed.
+    /// Offered, not offered, failed or withheld.
     pub outcome: Outcome<T>,
     /// Preserved fields of a later minor version.
     pub extra: Extra,
@@ -457,9 +457,18 @@ impl<T> Reading<T> {
             extra: Extra::new(),
         }
     }
+
+    /// A reading the writer made and holds back under its data policy.
+    pub fn withheld() -> Self {
+        Reading {
+            outcome: Outcome::Withheld,
+            extra: Extra::new(),
+        }
+    }
 }
 
-/// The three outcomes of a reading.
+/// The four outcomes of a reading (section 6.4). `status` is a closed set
+/// within a major version, so this enum is exhaustive.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outcome<T> {
     /// `offered`, with the value.
@@ -468,6 +477,10 @@ pub enum Outcome<T> {
     NotOffered(Basis),
     /// `failed`, with why.
     Failed(Failure),
+    /// `withheld`: the writer read the property and holds the value back
+    /// under its data policy. The property exists and was readable; the
+    /// reading carries nothing else.
+    Withheld,
 }
 
 /// How a source showed a property is missing, an open set.

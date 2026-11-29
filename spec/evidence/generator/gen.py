@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from canon import canonical, digest, es_number  # noqa: E402
 from records import (  # noqa: E402
     ANALOG, BINARY, COIL, DELETE, LATER, MINIMAL, MODBUS, MULTISTATE, PRESENCE, BS,
-    fail, nof, off, stats_of, with_changes,
+    fail, nof, off, stats_of, with_changes, withheld,
 )
 
 RULES = [
@@ -77,7 +77,7 @@ ok("max-lengths", with_changes(with_changes(with_changes(with_changes(MINIMAL,
        "description": off(long_desc),
        "units_text": off("µ" * 128),
        "state_text": off(["S%d" % i for i in range(255)] + ["x" * 256]),
-   }), ["source", "mac"], "ab" * 18), ["point_id"], "7ZZZZZZZZZZZZZZZZZZZZZZZZZ"),
+   }), ["source", "mac"], "ab" * 18), ["point_id"], "pt_7zzzzzzzzzzzzzzzzzzzzzzzzz"),
    ["last_seen"], "9999-12-31T23:59:59.999Z"),
    "Every bound reached exactly: a 1024-byte name, a 4096-byte description of two-byte characters, 256-byte unit text, 256 state texts, an 18-byte MAC.")
 
@@ -118,7 +118,7 @@ ok("numbers-powers-of-two", with_changes(MINIMAL, ["properties"], {
 
 undeclared_with_stats = with_changes(with_changes(with_changes(MODBUS, ["source", "word_order"], DELETE),
                                                   ["source", "byte_order"], DELETE),
-                                     ["point_id"], "01JD3X4Q8V2N6M5R7T9W0Y1Z2H")
+                                     ["point_id"], "pt_01jd3x4q8v2n6m5r7t9w0y1z2h")
 undeclared = with_changes(undeclared_with_stats, ["stats"], DELETE)
 ok("modbus-undeclared-order", undeclared,
    "A two-register Modbus value whose map declares no word or byte order: both are absent, not guessed, and so are the statistics, since decoding a value of two registers needs a word order.")
@@ -173,7 +173,7 @@ bad("duplicate-key", "duplicate_key", sub(m, b'"kind":"bacnet"', b'"kind":"bacne
 bad("key-order", "key_order", sub(m, b'"object_instance":3,"object_type":0', b'"object_type":0,"object_instance":3'),
     "Two members of the source swapped.")
 bad("schema-order", "key_order",
-    b'{"format":"obm-evidence/1.0","point_id":"01JD3X4Q8V2N6M5R7T9W0Y1Z2A","source":{"device_instance":1201,"kind":"bacnet","mac":"c0000202bac0","object_instance":3,"object_type":0},"first_seen":"2026-11-02T09:15:00.000Z","last_seen":"2026-11-02T09:15:00.000Z"}',
+    b'{"format":"obm-evidence/1.0","point_id":"pt_01jd3x4q8v2n6m5r7t9w0y1z2a","source":{"device_instance":1201,"kind":"bacnet","mac":"c0000202bac0","object_instance":3,"object_type":0},"first_seen":"2026-11-02T09:15:00.000Z","last_seen":"2026-11-02T09:15:00.000Z"}',
     "Top-level fields in the order the tables list them, not sorted.")
 
 named = canonical(with_changes(MINIMAL, ["properties"], {"object_name": off("AHU/1")}))
@@ -244,10 +244,18 @@ bad("bad-extension-kind", "unknown_value", with_changes(MINIMAL, ["source"], {"k
     "An extension kind with nothing after the prefix.")
 
 for name, pid, what in [
-    ("point-id-lower-case", "01jd3x4q8v2n6m5r7t9w0y1z2a", "A ULID in lower case."),
-    ("point-id-short", "01JD3X4Q8V2N6M5R7T9W0Y1Z2", "A ULID of 25 characters."),
-    ("point-id-overflow", "81JD3X4Q8V2N6M5R7T9W0Y1Z2A", "A ULID whose first character is above 7."),
-    ("point-id-letter-u", "01JD3X4Q8V2N6M5R7T9W0Y1Z2U", "A ULID with the letter U, which Crockford base 32 leaves out."),
+    ("point-id-upper-case-body", "pt_01JD3X4Q8V2N6M5R7T9W0Y1Z2A", "A point id whose ULID is in upper case."),
+    ("point-id-no-prefix", "01jd3x4q8v2n6m5r7t9w0y1z2a", "A lower-case ULID without the pt_ prefix."),
+    ("point-id-bare-ulid", "01JD3X4Q8V2N6M5R7T9W0Y1Z2A", "A bare upper-case ULID, the form an earlier draft used."),
+    ("point-id-wrong-prefix", "pi_01jd3x4q8v2n6m5r7t9w0y1z2a", "A point id with the prefix pi_."),
+    ("point-id-upper-case-prefix", "PT_01jd3x4q8v2n6m5r7t9w0y1z2a", "A point id with the prefix in upper case."),
+    ("point-id-letter-i", "pt_01jd3x4q8v2n6m5r7t9w0y1z2i", "A point id with the letter i, which Crockford base 32 leaves out."),
+    ("point-id-letter-l", "pt_01jd3x4q8v2n6m5r7t9w0y1z2l", "A point id with the letter l, which Crockford base 32 leaves out."),
+    ("point-id-letter-o", "pt_01jd3x4q8v2n6m5r7t9w0y1z2o", "A point id with the letter o, which Crockford base 32 leaves out."),
+    ("point-id-letter-u", "pt_01jd3x4q8v2n6m5r7t9w0y1z2u", "A point id with the letter u, which Crockford base 32 leaves out."),
+    ("point-id-overflow", "pt_81jd3x4q8v2n6m5r7t9w0y1z2a", "A point id whose first ULID character is above 7, more than 128 bits."),
+    ("point-id-short", "pt_01jd3x4q8v2n6m5r7t9w0y1z2", "A point id with 25 ULID characters."),
+    ("point-id-long", "pt_01jd3x4q8v2n6m5r7t9w0y1z2ab", "A point id with 27 ULID characters."),
 ]:
     bad(name, "point_id", with_changes(MINIMAL, ["point_id"], pid), what)
 
@@ -390,7 +398,7 @@ mixed = with_changes(with_changes(MINIMAL, ["stats"], {
     "window_start": "2026-11-02T09:15:00.000Z", "window_end": "2026-11-02T09:15:00.000Z",
     "count": 4, "failed": 0, "non_numeric": 2, "changes": 0,
     "first": "2026-11-02T09:15:00.000Z", "last": "2026-11-02T09:15:00.000Z",
-    "min": 1, "max": 1, "mean": 1, "distinct": 1}), ["point_id"], "01JD3X4Q8V2N6M5R7T9W0Y1Z2J")
+    "min": 1, "max": 1, "mean": 1, "distinct": 1}), ["point_id"], "pt_01jd3x4q8v2n6m5r7t9w0y1z2j")
 bad("mixed-without-change", "stats", mixed, "Numeric and non-numeric samples with no change between them.")
 
 # Numbers that read as another value.
@@ -475,7 +483,7 @@ ok("noncharacter-raw", with_changes(MINIMAL, ["properties"], {"object_name": off
 bad("undeclared-order-with-stats", "stats", undeclared_with_stats,
     "Statistics for a two-register value whose map declares no word or byte order.")
 no_word_order = with_changes(with_changes(MODBUS, ["source", "word_order"], DELETE),
-                             ["point_id"], "01JD3X4Q8V2N6M5R7T9W0Y1Z2P")
+                             ["point_id"], "pt_01jd3x4q8v2n6m5r7t9w0y1z2p")
 bad("undeclared-word-order-with-stats", "stats", no_word_order,
     "Statistics for a two-register value whose map declares a byte order but no word order.")
 bad("undeclared-word-order-empty-stats", "stats",
@@ -486,7 +494,7 @@ bad("undeclared-word-order-empty-stats", "stats",
 
 # A missing byte order: a register is decoded high byte first.
 reg16 = copy.deepcopy(MODBUS)
-reg16["point_id"] = "01JD3X4Q8V2N6M5R7T9W0Y1Z2K"
+reg16["point_id"] = "pt_01jd3x4q8v2n6m5r7t9w0y1z2k"
 reg16["source"].update({"address": 3210, "count": 1, "data_type": "uint16"})
 reg16["source"]["map"]["point"] = "voltage.l1"
 for key in ("word_order", "byte_order", "scale"):
@@ -498,14 +506,14 @@ reg16["stats"] = stats_of([2301, 2302, 2302, 2299, 2300, 2301],
 ok("modbus-uint16-no-byte-order", reg16,
    "A one-register Modbus value whose map declares no byte order, with statistics: the register is decoded high byte first, and byte_order stays absent.")
 word_only = with_changes(with_changes(MODBUS, ["source", "byte_order"], DELETE),
-                         ["point_id"], "01JD3X4Q8V2N6M5R7T9W0Y1Z2N")
+                         ["point_id"], "pt_01jd3x4q8v2n6m5r7t9w0y1z2n")
 ok("modbus-word-order-only", word_only,
    "A two-register Modbus value whose map declares a word order and no byte order, with statistics.")
 # Data types of a later minor version: the rules that depend on the data
 # type are not checked for them.
 later_type = copy.deepcopy(reg16)
 later_type["format"] = LATER
-later_type["point_id"] = "01JD3X4Q8V2N6M5R7T9W0Y1Z2M"
+later_type["point_id"] = "pt_01jd3x4q8v2n6m5r7t9w0y1z2m"
 later_type["source"].update({"address": 3300, "count": 4, "data_type": "string", "encoding": "ascii"})
 later_type["source"]["map"]["point"] = "device.serial"
 later_type["properties"] = {"object_name": off("Serial number")}
@@ -517,7 +525,7 @@ ok("modbus-later-minor-data-type", later_type,
    "A 1.999 record of four Modbus registers with a data type and a member this reader does not know, no word order, and statistics: the rule that a value of several registers needs a word order is not checked for an unknown data type.")
 later_bit = copy.deepcopy(reg16)
 later_bit["format"] = LATER
-later_bit["point_id"] = "01JD3X4Q8V2N6M5R7T9W0Y1Z2Q"
+later_bit["point_id"] = "pt_01jd3x4q8v2n6m5r7t9w0y1z2q"
 later_bit["source"].update({"address": 3301, "data_type": "bit", "bit": 3})
 later_bit["source"]["map"]["point"] = "alarm.overvoltage"
 later_bit["properties"] = {"object_name": off("Overvoltage alarm")}
@@ -529,7 +537,7 @@ ok("modbus-later-minor-histogram", later_bit,
    "A 1.999 record of a Modbus register of an unknown data type, a single bit, with a two-state histogram: a histogram is forbidden only for registers of the data types this version defines.")
 later_coils = copy.deepcopy(COIL)
 later_coils["format"] = LATER
-later_coils["point_id"] = "01JD3X4Q8V2N6M5R7T9W0Y1Z2R"
+later_coils["point_id"] = "pt_01jd3x4q8v2n6m5r7t9w0y1z2r"
 later_coils["source"].update({"count": 8, "data_type": "packed_bits"})
 later_coils["last_seen"] = "2026-11-02T09:10:00.000Z"
 later_coils["stats"] = stats_of([5, 5, 133, 133],
@@ -585,6 +593,39 @@ bad("last-after-window-without-first", "time_order", no_first,
     "A last sample after the window ends, and no first.", also=["stats"])
 bad("priority-array-on-modbus", "reading_shape",
     with_changes(COIL, ["properties", "priority_array"], off(16)), "A priority array on a Modbus point.")
+
+# Withheld readings: the writer read the property and holds the value back
+# under its data policy. The status has no other member.
+ok("withheld-object-name",
+   with_changes(with_changes(MINIMAL, ["properties"], {"object_name": withheld(), "units": off(62)}),
+                ["point_id"], "pt_01jd3x4q8v2n6m5r7t9w0y1z2s"),
+   "A BACnet object whose name the writer read and withholds under its data policy.")
+ok("withheld-modbus-device",
+   with_changes(with_changes(MODBUS, ["source", "device", "product_name"], withheld()),
+                ["point_id"], "pt_01jd3x4q8v2n6m5r7t9w0y1z2t"),
+   "A withheld reading in a Modbus device block, beside offered, not offered and failed ones.")
+several = copy.deepcopy(ANALOG)
+several["point_id"] = "pt_01jd3x4q8v2n6m5r7t9w0y1z2v"
+several["source"]["device"]["location"] = withheld()
+several["source"]["device"]["object_name"] = withheld()
+for key in ("object_name", "description", "device_type", "units"):
+    several["properties"][key] = withheld()
+ok("withheld-several", several,
+   "Several withheld readings, in properties and in the BACnet device block, of text and of numbers; the statistics are not affected.")
+for name, reading, rule, also, what in [
+    ("withheld-with-value", {"status": "withheld", "value": "AHU-1 SAT"}, "reading_shape", (),
+     "A withheld reading that carries the value."),
+    ("withheld-with-reason", {"status": "withheld", "reason": "other"}, "reading_shape", (),
+     "A withheld reading with a failure reason."),
+    ("withheld-with-basis", {"status": "withheld", "basis": "property_list"}, "reading_shape", (),
+     "A withheld reading with a not-offered basis."),
+    ("withheld-unknown-member", {"status": "withheld", "zz": 1}, "unknown_field", (),
+     "A withheld reading with a member 1.0 does not define."),
+    ("withheld-value-wrong-type", {"status": "withheld", "value": 42}, "wrong_type", ("reading_shape",),
+     "A withheld reading with a value of the wrong type: the value's type is checked before the reading's shape."),
+]:
+    bad(name, rule, with_changes(MINIMAL, ["properties"], {"object_name": reading}), what, also=also)
+
 
 # ---------------------------------------------------------------- write
 def main(out):
