@@ -37,9 +37,9 @@ flowchart TD
     class net,scan,review,run,rules outside
 ```
 
-Slanted boxes are documents and the others are steps. Solid boxes are defined or implemented in this repository; dashed boxes are outside it. Step 1 exists today. Steps 2 to 5 are planned and are described as intended.
+Slanted boxes are documents; the other boxes are parties and steps. Solid boxes are defined or implemented in this repository; dashed boxes are outside it. The evidence record format (step 1) exists today; this repository does not include a scanner. Steps 2 to 5 are planned and are described as intended.
 
-1. **Evidence.** A scanner reads devices over BACnet and Modbus, the two protocols most building controllers speak, and records one evidence record per point: where it came from, what its properties read as, and statistics of its sampled values. The record states only what the source offered. Nothing is guessed, and "not asked", "not offered", "failed" and "withheld" are kept apart because a mapper weighs them differently.
+1. **Evidence.** A scanner reads devices over BACnet and Modbus, two widely used building-automation protocols, and records one evidence record per point: where it came from, what its properties read as, and statistics of its sampled values. The record states only what the source offered. Nothing is guessed, and "not asked", "not offered", "failed" and "withheld" are kept apart because a mapper weighs them differently.
 2. **Mapping.** A mapper will read evidence and propose what each point is, in the terms of an ontology profile: a pinned version of an ontology such as [Brick](https://brickschema.org), an open vocabulary for equipment and points. A proposal is meant to become part of the model only when a reviewer accepts it.
 3. **Snapshot.** The accepted model will be written as a site model snapshot: one versioned document describing equipment, points and how they relate, identified by a digest of its bytes.
 4. **Validation.** A validator will check a snapshot and report problems in plain sentences.
