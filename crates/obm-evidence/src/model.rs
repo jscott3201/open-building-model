@@ -34,9 +34,13 @@ pub struct Record {
     pub point_id: PointId,
     /// `source`: the kind of source and where it is.
     pub source: Source,
-    /// `first_seen`: when the point id was minted.
+    /// `first_seen`: when the point id was minted, as the writer's clock
+    /// read then. It is compared with no other time: a clock that was
+    /// wrong then can leave it after `last_seen`, and the record is valid.
     pub first_seen: Timestamp,
-    /// `last_seen`: the latest observation in this record.
+    /// `last_seen`: the latest observation in this record, as the
+    /// writer's clock read then. It is compared with no other time
+    /// either: it may be before `first_seen`, and before the samples.
     pub last_seen: Timestamp,
     /// `properties`: descriptive properties, if any were read.
     pub properties: Option<Properties>,

@@ -274,14 +274,10 @@ bad("modbus-error-with-class", "reading_shape",
     with_changes(COIL, ["properties", "object_name"], fail("error", **{"class": 1, "code": 2})),
     "A Modbus exception given a BACnet error class.")
 
-bad("last-before-first", "time_order", with_changes(MINIMAL, ["last_seen"], "2026-11-02T09:14:59.999Z"),
-    "last_seen before first_seen.")
 bad("window-reversed", "time_order", with_changes(PRESENCE, ["stats", "window_end"], "2026-11-02T09:14:00.000Z"),
     "A window that ends before it starts.")
 bad("sample-outside-window", "time_order", with_changes(ANALOG, ["stats", "last"], "2026-11-02T10:31:00.000Z"),
     "A last sample after the window ends.")
-early = with_changes(ANALOG, ["first_seen"], "2026-11-02T10:05:00.000Z")
-bad("sample-before-first-seen", "time_order", early, "A sample earlier than first_seen.")
 
 bad("float32-one-register", "modbus_layout",
     with_changes(with_changes(MODBUS, ["source", "data_type"], "float32"), ["source", "count"], 1),

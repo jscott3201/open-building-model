@@ -301,26 +301,3 @@ fn check_histogram(histogram: &[HistogramEntry], s: &Stats, numeric: u64) -> Res
     }
     Ok(())
 }
-
-/// Rule 26 between the statistics and the record's own times.
-pub(crate) fn check_against_record(
-    s: &Stats,
-    first_seen: &Timestamp,
-    last_seen: &Timestamp,
-) -> Result<(), Error> {
-    if s.first.as_ref().is_some_and(|first| first < first_seen) {
-        return Err(rule(
-            Rule::TimeOrder,
-            "first",
-            "the first sample is before first_seen",
-        ));
-    }
-    if s.last.as_ref().is_some_and(|last| last > last_seen) {
-        return Err(rule(
-            Rule::TimeOrder,
-            "last",
-            "the last sample is after last_seen",
-        ));
-    }
-    Ok(())
-}

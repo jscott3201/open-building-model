@@ -1,5 +1,5 @@
 {
-  "about": "Test vectors for the evidence record, written by spec/evidence/generator/gen.py. Each valid vector is its own canonical form. Each invalid vector must be rejected; `rule` is the rule a reader reports when it checks in the order section 12 gives, and `also_breaks` lists any other rule the vector breaks. Rule 1 (too_large) has no file: test it with any input over 1048576 bytes.",
+  "about": "Test vectors for the evidence record, written by spec/evidence/generator/gen.py. Each valid vector is its own canonical form. Each invalid vector must be rejected; `rule` is the rule a reader reports when it checks in the order section 12 gives, and `also_breaks` lists any other rule the vector breaks.",
   "format": "obm-evidence/1.0",
   "reader_minor": 0,
   "vectors": [
@@ -188,6 +188,48 @@
       "valid": true,
       "digest": "obm:evidence1:2b4d8f73bc43502f1cb56fde2362aada13576459a033314664ad4a8cb47b87f9",
       "description": "A 1.999 record whose withheld reading carries a member this reader does not know: it is preserved, since only the members this version defines are forbidden."
+    },
+    {
+      "file": "valid/largest-defined-record.json",
+      "valid": true,
+      "digest": "obm:evidence1:bfa5b368b07bc484faf8fa5f04134a92b31bbde2717f731c13243e561a0835d3",
+      "description": "The largest record of format 1.0 with a source kind it defines, 184844 bytes: a BACnet record with every optional member present, every text at its bound in raw form, 256 state texts, a 256-entry histogram and every number at its longest text. It is under the limit of 245760 bytes."
+    },
+    {
+      "file": "valid/size-limit-exact.json",
+      "valid": true,
+      "digest": "obm:evidence1:5886c9d48b313d70ac4e527b421123471ab3307350c652e31ce7fc97860b6706",
+      "description": "A record of exactly 245760 bytes, the limit: a 1.0 record whose extension source holds padding."
+    },
+    {
+      "file": "valid/last-seen-before-first-seen.json",
+      "valid": true,
+      "digest": "obm:evidence1:07682a0ffd50e8075510fee0d288720fbd5ac090ed202c6df73a86ae52518920",
+      "description": "last_seen one millisecond before first_seen: the two are not compared."
+    },
+    {
+      "file": "valid/sample-before-first-seen.json",
+      "valid": true,
+      "digest": "obm:evidence1:9f9f01c7ffe6237c0054d88d4e8a39233e0bc1f2a7195e241b81c6de3b803c6a",
+      "description": "A sampling window that starts before first_seen, with samples before it: sample times are not compared with first_seen."
+    },
+    {
+      "file": "valid/clock-ahead-at-discovery.json",
+      "valid": true,
+      "digest": "obm:evidence1:a2f1c5b842501c13bd8243432db922ea5e2de31958c4b18620c01a971c011f6b",
+      "description": "A writer whose clock ran years ahead when it first saw the point, before its time was set: first_seen is after last_seen and after the whole sampling window, and the record is valid."
+    },
+    {
+      "file": "valid/clock-stepped-back-between-scans.json",
+      "valid": true,
+      "digest": "obm:evidence1:c95fd44595030e7b568f07401173f057c45b5c748ccfc9b57fc1659d55994fe8",
+      "description": "A writer whose clock was right when it first saw the point and had fallen back to 1970 by a later scan: last_seen and the sampling window are before first_seen, the order inside the window holds, and the record is valid."
+    },
+    {
+      "file": "valid/clock-stepped-back-after-window.json",
+      "valid": true,
+      "digest": "obm:evidence1:745ae133cd4e14826f46563da271d65629e66d49aa230c1312f2133e38576513",
+      "description": "A writer whose clock was set back an hour between the last sample of the window and a property read made after it: last_seen is before the last sample and before the window starts, and the record is valid, since last_seen is compared with nothing."
     },
     {
       "file": "invalid/02-invalid-utf8.json",
@@ -785,13 +827,6 @@
       "description": "A Modbus exception given a BACnet error class."
     },
     {
-      "file": "invalid/26-last-before-first.json",
-      "valid": false,
-      "rule": 26,
-      "rule_name": "time_order",
-      "description": "last_seen before first_seen."
-    },
-    {
       "file": "invalid/26-window-reversed.json",
       "valid": false,
       "rule": 26,
@@ -804,13 +839,6 @@
       "rule": 26,
       "rule_name": "time_order",
       "description": "A last sample after the window ends."
-    },
-    {
-      "file": "invalid/26-sample-before-first-seen.json",
-      "valid": false,
-      "rule": 26,
-      "rule_name": "time_order",
-      "description": "A sample earlier than first_seen."
     },
     {
       "file": "invalid/27-float32-one-register.json",
@@ -1348,6 +1376,27 @@
         25
       ],
       "description": "A withheld reading with a value of the wrong type: the value's type is checked before the reading's shape."
+    },
+    {
+      "file": "invalid/01-size-limit-plus-one.json",
+      "valid": false,
+      "rule": 1,
+      "rule_name": "too_large",
+      "description": "A record of 245761 bytes, one over the limit; it breaks no other rule."
+    },
+    {
+      "file": "invalid/26-first-before-window.json",
+      "valid": false,
+      "rule": 26,
+      "rule_name": "time_order",
+      "description": "A first sample one minute before the window starts, with the last sample inside it."
+    },
+    {
+      "file": "invalid/26-last-sample-before-first.json",
+      "valid": false,
+      "rule": 26,
+      "rule_name": "time_order",
+      "description": "A last sample before the first sample, both inside the window."
     }
   ]
 }

@@ -457,22 +457,16 @@ pub(crate) fn record(members: Vec<(String, Value)>, reader_minor: u16) -> Result
         .map(|value| stats::stats(value, ctx))
         .transpose()?;
     let extra = root.finish(ctx.lenient)?;
-    if first_seen > last_seen {
+    // `first_seen` and `last_seen` are compared with nothing, not with
+    // each other and not with the times of the sampling window: the
+    // writer's clock may have been wrong, or have stepped, between them
+    // (section 6.2). Rule 26 is checked inside `stats` alone.
+    if stats.is_some() && ctx.modbus_undecodable {
         return Err(Error::new(
-            Rule::TimeOrder,
-            "last_seen",
-            "last_seen is before first_seen",
+            Rule::Stats,
+            "stats",
+            "a value of more than one register whose map declares no word order has no statistics",
         ));
-    }
-    if let Some(stats) = &stats {
-        stats::check_against_record(stats, &first_seen, &last_seen)?;
-        if ctx.modbus_undecodable {
-            return Err(Error::new(
-                Rule::Stats,
-                "stats",
-                "a value of more than one register whose map declares no word order has no statistics",
-            ));
-        }
     }
     Ok(Record {
         format,

@@ -1,6 +1,6 @@
 """The lists of vectors the generator writes, and the helpers that add to
-them. The cases are in cases_base.py and cases_later.py; gen.py writes
-them out in the order they were added."""
+them. The cases are in cases_base.py, cases_later.py and cases_limits.py;
+gen.py writes them out in the order they were added."""
 
 from canon import canonical
 

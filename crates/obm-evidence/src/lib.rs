@@ -68,6 +68,12 @@ pub const DIGEST_PREFIX: &str = "obm:evidence1:";
 ///
 /// A record of a later minor version keeps the bytes it was read from, so
 /// that [`Record::to_canonical`] can refuse to write it back changed.
+///
+/// The length is checked first (rule 1), which costs nothing here, but by
+/// then the caller has the whole input in memory. A caller that reads from
+/// a network or a file caps what it reads at [`MAX_RECORD_BYTES`] + 1
+/// bytes: one byte over the limit is enough to know the record is too
+/// large.
 pub fn parse(bytes: &[u8]) -> Result<Record, Error> {
     let members = json::parse(bytes)?;
     let mut record = decode::record(members, READER_MINOR)?;
