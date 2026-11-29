@@ -33,6 +33,10 @@ def nof(basis):
     return {"status": "not_offered", "basis": basis}
 
 
+def withheld():
+    return {"status": "withheld"}
+
+
 def fail(reason, **kw):
     r = {"status": "failed", "reason": reason}
     r.update(kw)
@@ -41,7 +45,7 @@ def fail(reason, **kw):
 
 MINIMAL = {
     "format": F10,
-    "point_id": "01JD3X4Q8V2N6M5R7T9W0Y1Z2A",
+    "point_id": "pt_01jd3x4q8v2n6m5r7t9w0y1z2a",
     "source": {"kind": "bacnet", "device_instance": 1201, "mac": "c0000202bac0",
                "object_type": 0, "object_instance": 3},
     "first_seen": "2026-11-02T09:15:00.000Z",
@@ -62,7 +66,7 @@ BACNET_DEVICE = {
 
 ANALOG = {
     "format": F10,
-    "point_id": "01JD3X4Q8V2N6M5R7T9W0Y1Z2B",
+    "point_id": "pt_01jd3x4q8v2n6m5r7t9w0y1z2b",
     "source": {"kind": "bacnet", "device_instance": 30003, "network": 2001, "mac": "21",
                "object_type": 0, "object_instance": 1, "device": BACNET_DEVICE},
     "first_seen": "2026-10-01T08:00:00.000Z",
@@ -93,7 +97,7 @@ ANALOG = {
 
 BINARY = {
     "format": F10,
-    "point_id": "01JD3X4Q8V2N6M5R7T9W0Y1Z2C",
+    "point_id": "pt_01jd3x4q8v2n6m5r7t9w0y1z2c",
     "source": {"kind": "bacnet", "device_instance": 30003, "network": 2001, "mac": "21",
                "object_type": 5, "object_instance": 2},
     "first_seen": "2026-10-01T08:00:00.000Z",
@@ -121,7 +125,7 @@ BINARY = {
 
 MULTISTATE = {
     "format": F10,
-    "point_id": "01JD3X4Q8V2N6M5R7T9W0Y1Z2D",
+    "point_id": "pt_01jd3x4q8v2n6m5r7t9w0y1z2d",
     "source": {"kind": "bacnet", "device_instance": 30003, "network": 2001, "mac": "21",
                "object_type": 19, "object_instance": 7},
     "first_seen": "2026-10-01T08:00:00.000Z",
@@ -146,7 +150,7 @@ MULTISTATE = {
 
 MODBUS = {
     "format": F10,
-    "point_id": "01JD3X4Q8V2N6M5R7T9W0Y1Z2E",
+    "point_id": "pt_01jd3x4q8v2n6m5r7t9w0y1z2e",
     "source": {
         "kind": "modbus", "endpoint": "192.0.2.10:502", "unit_id": 7,
         "register_kind": "holding_register", "address": 3203, "count": 2,
@@ -174,7 +178,7 @@ MODBUS = {
 
 COIL = {
     "format": F10,
-    "point_id": "01JD3X4Q8V2N6M5R7T9W0Y1Z2F",
+    "point_id": "pt_01jd3x4q8v2n6m5r7t9w0y1z2f",
     "source": {
         "kind": "modbus", "endpoint": "gateway-2.example.invalid:502", "unit_id": 12,
         "register_kind": "coil", "address": 0, "count": 1, "data_type": "bool",
@@ -187,7 +191,7 @@ COIL = {
 
 PRESENCE = {
     "format": F10,
-    "point_id": "01JD3X4Q8V2N6M5R7T9W0Y1Z2G",
+    "point_id": "pt_01jd3x4q8v2n6m5r7t9w0y1z2g",
     "source": {"kind": "bacnet", "device_instance": 4194302, "mac": "c0000203bac0",
                "object_type": 2, "object_instance": 4194302},
     "first_seen": "2026-11-02T09:15:00.000Z",

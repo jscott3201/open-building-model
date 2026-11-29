@@ -29,11 +29,14 @@ pub(crate) fn reading<T>(
     let mut o = Obj::new(value, path)?;
     let status_path = o.path("status");
     let status = string(o.req("status")?, &status_path)?;
-    if !matches!(status.as_str(), "offered" | "not_offered" | "failed") {
+    if !matches!(
+        status.as_str(),
+        "offered" | "not_offered" | "failed" | "withheld"
+    ) {
         return Err(Error::new(
             Rule::UnknownValue,
             status_path,
-            "status is offered, not_offered or failed",
+            "status is offered, not_offered, failed or withheld",
         ));
     }
     let value_path = o.path("value");
@@ -116,6 +119,12 @@ pub(crate) fn reading<T>(
             let basis = basis.ok_or_else(|| shape(path, "a not_offered reading needs `basis`"))?;
             check_basis(&basis, path, ctx.kind)?;
             Outcome::NotOffered(basis)
+        }
+        "withheld" => {
+            if offered.is_some() || basis.is_some() || failure_members {
+                return Err(shape(path, "a withheld reading has only `status`"));
+            }
+            Outcome::Withheld
         }
         _ => {
             if offered.is_some() || basis.is_some() {

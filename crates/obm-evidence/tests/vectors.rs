@@ -187,6 +187,39 @@ fn relay_only_follows_where_a_record_came_from() {
     assert!(!claimed.is_relay_only());
 }
 
+/// A writer builds a record with a withheld reading from the public
+/// constructors, and it writes exactly the vector's bytes.
+#[test]
+fn a_built_withheld_reading_writes_the_vector() {
+    use obm_evidence::{
+        BacnetSource, Outcome, PointId, Properties, Reading, Record, Source, Timestamp,
+    };
+    let bytes = fs::read(vectors_dir().join("valid/withheld-object-name.json")).expect("read");
+    let time = Timestamp::new("2026-11-02T09:15:00.000Z").expect("time");
+    let mut record = Record::new(
+        PointId::new("pt_01jd3x4q8v2n6m5r7t9w0y1z2s").expect("id"),
+        Source::Bacnet(BacnetSource::new(
+            1201,
+            vec![0xc0, 0, 2, 2, 0xba, 0xc0],
+            0,
+            3,
+        )),
+        time.clone(),
+        time,
+    );
+    let mut properties = Properties::default();
+    properties.object_name = Some(Reading::withheld());
+    properties.units = Some(Reading::offered(62));
+    record.properties = Some(properties);
+    assert_eq!(record.to_canonical().expect("writes"), bytes);
+    let parsed = parse(&bytes).expect("valid");
+    let name = parsed
+        .properties
+        .and_then(|p| p.object_name)
+        .expect("a reading");
+    assert_eq!(name.outcome, Outcome::Withheld);
+}
+
 /// The second implementation (the Python generator) wrote the canonical
 /// text of every power of two; the crate must agree with each one.
 #[test]

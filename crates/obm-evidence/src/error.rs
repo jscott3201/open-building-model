@@ -47,7 +47,7 @@ pub enum Rule {
     UnknownField,
     /// 18: a value outside its set.
     UnknownValue,
-    /// 19: `point_id` is not a canonical ULID.
+    /// 19: `point_id` is not `pt_` and a lower-case ULID.
     PointId,
     /// 20: a timestamp is malformed or names a time that does not exist.
     Timestamp,

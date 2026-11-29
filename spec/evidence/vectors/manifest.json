@@ -6,158 +6,188 @@
     {
       "file": "valid/minimal.json",
       "valid": true,
-      "digest": "obm:evidence1:7c8d150111ff63f67b36c043106670ed4ca75a3e4e7d3cc3d2ea4c8496c64f83",
+      "digest": "obm:evidence1:2b6c34b0785a2785769486aa69a1b2b4bbb6817c356be1c71055cb9e3f0c6a38",
       "description": "The smallest valid record: a BACnet object with only the required fields."
     },
     {
       "file": "valid/bacnet-analog.json",
       "valid": true,
-      "digest": "obm:evidence1:aa73730bdfa73a357f369ec0257777c923ca165b62c93f176f242904b27df060",
+      "digest": "obm:evidence1:cad7ec58da0eaaaa86df0b95b0c5e36cdd9907b62651f10fea8fe7c84038f62a",
       "description": "A routed BACnet analog input with device facts, BACnet REAL values widened to binary64, and statistics with status flags."
     },
     {
       "file": "valid/bacnet-binary.json",
       "valid": true,
-      "digest": "obm:evidence1:f80fdd94b210919e306e856549e06c7e78db64795aafbe9511f4384bed7371c2",
+      "digest": "obm:evidence1:1a0ad7bc81e8a11cf91dba63e2f4c9df0f86f7fef7c4a48897c6cf9deffe2ab8",
       "description": "A BACnet binary value with a priority array, state texts and a two-state histogram."
     },
     {
       "file": "valid/bacnet-multistate.json",
       "valid": true,
-      "digest": "obm:evidence1:0b7dfaca5efb1fa96ee1fe4282b77f63314a12efbb2688da0247063985547ca2",
+      "digest": "obm:evidence1:f18e342f63b74d277157363995364aec41f52f59af3f3587d82624abb92a0491",
       "description": "A BACnet multistate value with state text, an offered empty description and a histogram with a gap."
     },
     {
       "file": "valid/modbus-register.json",
       "valid": true,
-      "digest": "obm:evidence1:c61ec75504ef71a0a41767fff0be2f32d760959aa4edae29d6d1ccfa0b0dd0fb",
+      "digest": "obm:evidence1:4f8de9f2aa8c713a3d4c3ce82697bd97f6269720a36fd37feeda3745f6ab6c6f",
       "description": "A Modbus holding register pair declared by a register map, with scale, word and byte order, device identification, and statistics over the raw values."
     },
     {
       "file": "valid/modbus-coil.json",
       "valid": true,
-      "digest": "obm:evidence1:819d41dd9c9818433b79caa6d080d3c11e75668da5de30a6b9c16140bc5f4421",
+      "digest": "obm:evidence1:7565ccde60c024114027359a0ef4e644b986bed28dbab06cbaec5d98746b4d79",
       "description": "A Modbus coil: one bool, no word or byte order, a map with only its digest."
     },
     {
       "file": "valid/presence.json",
       "valid": true,
-      "digest": "obm:evidence1:61ba2d5ef2f5493c998c4947571c79f9346eb0ef5e21e11ee4379c6d051a9b6f",
+      "digest": "obm:evidence1:b574ce8c52602f20cb1b11446f64e3449b44255ba70ec668fa9c85520443c218",
       "description": "Not asked (absent), offered empty, not offered, and every failure reason; statistics with no samples."
     },
     {
       "file": "valid/max-lengths.json",
       "valid": true,
-      "digest": "obm:evidence1:26157be21a5a4662fcad3c3057daaa2904dc17ec0c5c3eb4eb0e56c8e4f7df29",
+      "digest": "obm:evidence1:2bff514ed15eb4ab2ca18b326205d75627b649d3b22d6dd16dd0464ca6b12b19",
       "description": "Every bound reached exactly: a 1024-byte name, a 4096-byte description of two-byte characters, 256-byte unit text, 256 state texts, an 18-byte MAC."
     },
     {
       "file": "valid/hostile-text.json",
       "valid": true,
-      "digest": "obm:evidence1:f43ba2f6e16e45189a40048045ded69a02fafb4319d28d43413eb8e7fa6d9e05",
+      "digest": "obm:evidence1:e48897296a32984a3fee3641b7fcd26dd824fcfe0febc774c2a1748f49268bac",
       "description": "Text that looks like markup, SQL, shell, templates and paths; non-ASCII scripts and emoji; a bidirectional override; tab and newlines; and raw-form text holding an escape sequence, a C1 control, a double-byte character set and invalid UTF-8."
     },
     {
       "file": "valid/numbers.json",
       "valid": true,
-      "digest": "obm:evidence1:660d6981ca9162c0c081b0c446960aa2594cd85415559cd6e2c3881beb974208",
+      "digest": "obm:evidence1:896a427911e7b02e0c7b6c4e11e004b964ba3ddc7fd80a16e8eeea8c7d0ce885",
       "description": "Number forms at the edges: exponents, the largest and smallest binary64 values, and the largest count."
     },
     {
       "file": "valid/numbers-powers-of-two.json",
       "valid": true,
-      "digest": "obm:evidence1:b20793dd9b11b9cc5589e24a81b03e6d8e92d17f5dccc9f481ce3a96b84e1ce2",
+      "digest": "obm:evidence1:5c86c5baffeb8c5c22e34096223653dffbda86e34007d07cde62f4ee77d20c14",
       "description": "Powers of two where the nearest decimal does not read back (2^-24, 2^-44, 2^89) and an exact 17-digit tie that goes to the even digit (2^-25)."
     },
     {
       "file": "valid/modbus-undeclared-order.json",
       "valid": true,
-      "digest": "obm:evidence1:5148bea06895bc5a781a618a141db24c024f4bcbb05af7684e39b659b6834b2e",
+      "digest": "obm:evidence1:f3bd50b513ca2f51a824ef7247d9ff93ec1504a706a8a9e213e880c59bae32fe",
       "description": "A two-register Modbus value whose map declares no word or byte order: both are absent, not guessed, and so are the statistics, since decoding a value of two registers needs a word order."
     },
     {
       "file": "valid/all-non-numeric.json",
       "valid": true,
-      "digest": "obm:evidence1:e35bb20f708aaa78ed5ae10e7cde6b24d6eb9bd4a03150b5148539537cc76771",
+      "digest": "obm:evidence1:608c98c371ad403cdb91ac85a742e3a28d606a5603d5fe27f409d420c6cd0af3",
       "description": "Statistics whose samples were all non-numeric: no min, max, mean or distinct."
     },
     {
       "file": "valid/unknown-fields-later-minor.json",
       "valid": true,
-      "digest": "obm:evidence1:27b690d3999082d344cc7329e93dead37357c11996067dfbc4a3dd3d9db5ceb2",
+      "digest": "obm:evidence1:05acf65ed6c53042457525a0e7588eee3e8a74a26ecb124fcddb807fc5e30e33",
       "description": "A record of minor version 1.999 with fields, raw-form members and an open-set value this reader does not know: they are preserved."
     },
     {
       "file": "valid/unknown-kind-later-minor.json",
       "valid": true,
-      "digest": "obm:evidence1:301675bb80990a2a383c7ed6ffb299ff971234e85e76a3b65edaf001e80fecea",
+      "digest": "obm:evidence1:6942729d1ccd7b30fd5101ad0143186c74113e2b5bb899154957c32ac0f3696b",
       "description": "A source kind of a later minor version: preserved as an opaque source."
     },
     {
       "file": "valid/extension-kind.json",
       "valid": true,
-      "digest": "obm:evidence1:422eba2e8c7c619644c99f4b00f350dc7325e3d1f74e9e14e951a6e46c468430",
+      "digest": "obm:evidence1:67a61d04e25379baf64a440e317109d3c3042eec9e8af229f42271fb000573b8",
       "description": "An extension source kind in a 1.0 record: its members are kept and given no meaning."
     },
     {
       "file": "valid/binary-fractional-sample.json",
       "valid": true,
-      "digest": "obm:evidence1:b296819e16ee7d99565790f7938d4a8eccb8fe894bca0d1047f136a6050ca99d",
+      "digest": "obm:evidence1:cd79e55057b173a3fbb6e47983769e9f923014d75d1aac2aaf3277cad68c78c6",
       "description": "A binary value with one sample read as a REAL 0.5: on a discrete point it counts as non-numeric."
     },
     {
       "file": "valid/multistate-negative-sample.json",
       "valid": true,
-      "digest": "obm:evidence1:3ab6ffb432585aa95336f58e06086c6701e1137fe8a726a54f22a74087dc8845",
+      "digest": "obm:evidence1:fda1a90dc07b05c2b443a10dcd17974d81371a53fe9e6c59bc5b0456eab5c963",
       "description": "A multistate value with one sample of -1: on a discrete point it counts as non-numeric."
     },
     {
       "file": "valid/optional-histogram.json",
       "valid": true,
-      "digest": "obm:evidence1:1c79ec2f82e8b01cc800f6136420e415bd4970dd81900e2ce89cda319451fd9c",
+      "digest": "obm:evidence1:9c87cded71faa37dacf82a22819ba3476e1cbcc4012bba2c4dc9ed0f2441a14a",
       "description": "An object type where a histogram is optional (45), with one."
     },
     {
       "file": "valid/optional-histogram-absent.json",
       "valid": true,
-      "digest": "obm:evidence1:98f21c8f7155078b4aeff1efd245a16142dea2b601a14b99c64644ba88644fe2",
+      "digest": "obm:evidence1:b05531c282b86974e52397b0609f275349c8e16b010f4f2eba9dd25a249e9b5b",
       "description": "An object type where a histogram is optional (45), without one."
     },
     {
       "file": "valid/noncharacter-raw.json",
       "valid": true,
-      "digest": "obm:evidence1:c314bc5d9996191872be423c3a997f1f4af0559e18d23b565f04881b6154cb29",
+      "digest": "obm:evidence1:fe77225a8032755902bbd521aa4121d938947df61037e3fff6f4798c35400845",
       "description": "Text holding a Unicode noncharacter, carried in raw form."
     },
     {
       "file": "valid/modbus-uint16-no-byte-order.json",
       "valid": true,
-      "digest": "obm:evidence1:f5dd54c69f83b53a507a9282cf787493e4e0385040d54897c68ad9dc0dbbcf7c",
+      "digest": "obm:evidence1:c0df39871ada3dc7ecc784c16ebac3f711c37a053cbd3a34184d7644ea9c3af8",
       "description": "A one-register Modbus value whose map declares no byte order, with statistics: the register is decoded high byte first, and byte_order stays absent."
     },
     {
       "file": "valid/modbus-word-order-only.json",
       "valid": true,
-      "digest": "obm:evidence1:b120b4cdb2d0fadf4c3b87d8565b227c10baa918c2f4e76d8b9958c611d2a5c4",
+      "digest": "obm:evidence1:ffdead5ec841e42f1c6238d9a1460df0aa230448ed4bcd2cd535103f0086d2b4",
       "description": "A two-register Modbus value whose map declares a word order and no byte order, with statistics."
     },
     {
       "file": "valid/modbus-later-minor-data-type.json",
       "valid": true,
-      "digest": "obm:evidence1:e4f486579245562f227a18bc86d6f3212c3f6a5bbed607590ff845c97c0fee54",
+      "digest": "obm:evidence1:c503ad58c00ad15e9341c479c26835ef3de5cacc2a7d29315cebac05d11f11bd",
       "description": "A 1.999 record of four Modbus registers with a data type and a member this reader does not know, no word order, and statistics: the rule that a value of several registers needs a word order is not checked for an unknown data type."
     },
     {
       "file": "valid/modbus-later-minor-histogram.json",
       "valid": true,
-      "digest": "obm:evidence1:72745286212cb84761111f457c244e27745def933b51afc3019da537cdba300a",
+      "digest": "obm:evidence1:252b9c59f0404ec193455189d8361a5d96c2fdd35de102a0e6259ac792f205f1",
       "description": "A 1.999 record of a Modbus register of an unknown data type, a single bit, with a two-state histogram: a histogram is forbidden only for registers of the data types this version defines."
     },
     {
       "file": "valid/modbus-later-minor-coils.json",
       "valid": true,
-      "digest": "obm:evidence1:56f3730faf86feb1e315ab861fadc7e60ae13f0dbbf8b7d096fc370a13fb92ad",
+      "digest": "obm:evidence1:6a24f07c08c56c9ba1003bc04aae9a4c1025a2ae68f2e27f0d23e579f696baf7",
       "description": "A 1.999 record of eight coils of an unknown data type with statistics and no histogram: a histogram is required only for coils of the data types this version defines."
+    },
+    {
+      "file": "valid/withheld-object-name.json",
+      "valid": true,
+      "digest": "obm:evidence1:26af845c83eeaf2860b408f9477146df311464d6896a5787036626127a0a761e",
+      "description": "A BACnet object whose name the writer read and withholds under its data policy."
+    },
+    {
+      "file": "valid/withheld-modbus-device.json",
+      "valid": true,
+      "digest": "obm:evidence1:db8fbbec6873bb632d293e25b9d1133de24606cf6a672aa77fef617697739a78",
+      "description": "A withheld reading in a Modbus device block, beside offered, not offered and failed ones."
+    },
+    {
+      "file": "valid/withheld-several.json",
+      "valid": true,
+      "digest": "obm:evidence1:45893c96832f52b664a7d984ddc0941394a4ab1cc9da4af70e76db1b2351d4b3",
+      "description": "Several withheld readings, in properties and in the BACnet device block, of text and of numbers; the statistics are not affected."
+    },
+    {
+      "file": "valid/modbus-scaled-limits.json",
+      "valid": true,
+      "digest": "obm:evidence1:0e5415343d66ac61c274e925a5b88434fcbbb6fe12d520a5d41b4ca3a123ce49",
+      "description": "A Modbus register with scale 0.1, declared limits of 0 to 300 V and raw statistics of 2290 to 2310: the limits are the map's numbers in its units and the statistics are raw, so they agree only once the statistics are scaled (229 to 231 V)."
+    },
+    {
+      "file": "valid/withheld-later-minor.json",
+      "valid": true,
+      "digest": "obm:evidence1:2b4d8f73bc43502f1cb56fde2362aada13576459a033314664ad4a8cb47b87f9",
+      "description": "A 1.999 record whose withheld reading carries a member this reader does not know: it is preserved, since only the members this version defines are forbidden."
     },
     {
       "file": "invalid/02-invalid-utf8.json",
@@ -468,32 +498,88 @@
       "description": "An extension kind with nothing after the prefix."
     },
     {
-      "file": "invalid/19-point-id-lower-case.json",
+      "file": "invalid/19-point-id-upper-case-body.json",
       "valid": false,
       "rule": 19,
       "rule_name": "point_id",
-      "description": "A ULID in lower case."
+      "description": "A point id whose ULID is in upper case."
     },
     {
-      "file": "invalid/19-point-id-short.json",
+      "file": "invalid/19-point-id-no-prefix.json",
       "valid": false,
       "rule": 19,
       "rule_name": "point_id",
-      "description": "A ULID of 25 characters."
+      "description": "A lower-case ULID without the pt_ prefix."
     },
     {
-      "file": "invalid/19-point-id-overflow.json",
+      "file": "invalid/19-point-id-bare-ulid.json",
       "valid": false,
       "rule": 19,
       "rule_name": "point_id",
-      "description": "A ULID whose first character is above 7."
+      "description": "A bare upper-case ULID, the form an earlier draft used."
+    },
+    {
+      "file": "invalid/19-point-id-wrong-prefix.json",
+      "valid": false,
+      "rule": 19,
+      "rule_name": "point_id",
+      "description": "A point id with the prefix pi_."
+    },
+    {
+      "file": "invalid/19-point-id-upper-case-prefix.json",
+      "valid": false,
+      "rule": 19,
+      "rule_name": "point_id",
+      "description": "A point id with the prefix in upper case."
+    },
+    {
+      "file": "invalid/19-point-id-letter-i.json",
+      "valid": false,
+      "rule": 19,
+      "rule_name": "point_id",
+      "description": "A point id with the letter i, which Crockford base 32 leaves out."
+    },
+    {
+      "file": "invalid/19-point-id-letter-l.json",
+      "valid": false,
+      "rule": 19,
+      "rule_name": "point_id",
+      "description": "A point id with the letter l, which Crockford base 32 leaves out."
+    },
+    {
+      "file": "invalid/19-point-id-letter-o.json",
+      "valid": false,
+      "rule": 19,
+      "rule_name": "point_id",
+      "description": "A point id with the letter o, which Crockford base 32 leaves out."
     },
     {
       "file": "invalid/19-point-id-letter-u.json",
       "valid": false,
       "rule": 19,
       "rule_name": "point_id",
-      "description": "A ULID with the letter U, which Crockford base 32 leaves out."
+      "description": "A point id with the letter u, which Crockford base 32 leaves out."
+    },
+    {
+      "file": "invalid/19-point-id-overflow.json",
+      "valid": false,
+      "rule": 19,
+      "rule_name": "point_id",
+      "description": "A point id whose first ULID character is above 7, more than 128 bits."
+    },
+    {
+      "file": "invalid/19-point-id-short.json",
+      "valid": false,
+      "rule": 19,
+      "rule_name": "point_id",
+      "description": "A point id with 25 ULID characters."
+    },
+    {
+      "file": "invalid/19-point-id-long.json",
+      "valid": false,
+      "rule": 19,
+      "rule_name": "point_id",
+      "description": "A point id with 27 ULID characters."
     },
     {
       "file": "invalid/20-timestamp-no-such-day.json",
@@ -1224,6 +1310,44 @@
       "rule": 25,
       "rule_name": "reading_shape",
       "description": "A priority array on a Modbus point."
+    },
+    {
+      "file": "invalid/25-withheld-with-value.json",
+      "valid": false,
+      "rule": 25,
+      "rule_name": "reading_shape",
+      "description": "A withheld reading that carries the value."
+    },
+    {
+      "file": "invalid/25-withheld-with-reason.json",
+      "valid": false,
+      "rule": 25,
+      "rule_name": "reading_shape",
+      "description": "A withheld reading with a failure reason."
+    },
+    {
+      "file": "invalid/25-withheld-with-basis.json",
+      "valid": false,
+      "rule": 25,
+      "rule_name": "reading_shape",
+      "description": "A withheld reading with a not-offered basis."
+    },
+    {
+      "file": "invalid/17-withheld-unknown-member.json",
+      "valid": false,
+      "rule": 17,
+      "rule_name": "unknown_field",
+      "description": "A withheld reading with a member 1.0 does not define."
+    },
+    {
+      "file": "invalid/16-withheld-value-wrong-type.json",
+      "valid": false,
+      "rule": 16,
+      "rule_name": "wrong_type",
+      "also_breaks": [
+        25
+      ],
+      "description": "A withheld reading with a value of the wrong type: the value's type is checked before the reading's shape."
     }
   ]
 }
