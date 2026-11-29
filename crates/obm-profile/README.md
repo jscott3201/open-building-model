@@ -4,7 +4,7 @@ The ontology profile pin for [open-building-model](../../README.md): for each as
 
 ## The profile
 
-The crates of this repository are built against a profile: a named, versioned set of ontology assets. The current profile is `obm-profile` version `0.1.0`.
+A profile is a named, versioned set of ontology assets. The mapper, validator and binding crates planned for this repository will be built against it; no crate depends on it yet. The current profile is `obm-profile` version `0.1.0`.
 
 Ontology files are not part of this repository and are never committed to it. Each asset is identified by the SHA-256 of its bytes, not by an upstream version name. The pin in [`src/pin.rs`](src/pin.rs) is the single source: for each asset it records the file name, the exact URL the bytes came from and the SHA-256.
 
