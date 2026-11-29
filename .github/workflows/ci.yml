@@ -87,8 +87,11 @@ jobs:
       # The step passes only when the gate's last line is its own final
       # line for every step, so a run that stopped early fails. A program
       # put in place of cargo could print it: the first step of the job
-      # pins the files that could do that, and the rest (this file, xtask's
-      # source and its dependencies' build scripts) is protected by review.
+      # pins the files that could do that. Review alone covers the rest:
+      # this workflow file and its pinned copy, the workspace Cargo.toml
+      # and Cargo.lock (new dependencies, [patch], profiles), xtask's own
+      # source, and the build scripts, procedural macros and ordinary code
+      # of xtask's dependencies.
       - name: Gate
         shell: bash
         run: |
